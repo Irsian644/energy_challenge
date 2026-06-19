@@ -1,0 +1,15 @@
+# Python
+backend/.venv/
+__pycache__/
+*.pyc
+
+# Node
+node_modules/
+web/dist/
+webapp/.next/
+.expo/
+
+# Env / OS
+.env
+.DS_Store
+*.log
