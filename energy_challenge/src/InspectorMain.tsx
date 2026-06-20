@@ -94,6 +94,7 @@ import {
 } from './ui'
 
 import InspectorHeroPanel from './InspectorHeroPanel'
+import ImpactPitchPanel from './ImpactPitchPanel'
 import RouteTimelinePanel from './RouteTimelinePanel'
 import CaseLocationMap from './CaseLocationMap'
 import AIIntelligenceCard from './AIIntelligenceCard'
@@ -548,15 +549,15 @@ function CaseList({
                   <Icon name="radio" size={20} color="#ffffff" />
                 </LinearGradient>
                 <View>
-                  <Text style={styles.brand}>{t('app_name')}</Text>
-                  <Text style={styles.brandSub}>{t('role_inspector')}</Text>
+                  <Text style={[styles.brand, { color: '#fff' }]}>{t('app_name')}</Text>
+                  <Text style={[styles.brandSub, { color: 'rgba(255,255,255,0.75)' }]}>{t('role_inspector')}</Text>
                 </View>
               </View>
               <View style={{ alignItems: 'flex-end', gap: 6 }}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                   <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
-                  <TouchableOpacity onPress={onOpenSettings} style={styles.gearBtn}>
-                    <Icon name="settings" size={16} color={colors.text} />
+                  <TouchableOpacity onPress={onOpenSettings} style={[styles.gearBtn, { backgroundColor: 'rgba(255,255,255,0.15)', borderColor: 'rgba(255,255,255,0.2)' }]}>
+                    <Icon name="settings" size={16} color="#fff" />
                   </TouchableOpacity>
                 </View>
                 <View style={styles.langToggle}>
@@ -569,8 +570,8 @@ function CaseList({
               </View>
             </View>
             <View style={styles.heroCaption} pointerEvents="none">
-              <Text style={styles.heroTitle}>{t('grid_live')}</Text>
-              <Text style={styles.heroSub}>{cases.length} {t('nodes')} · {t(source === 'live' ? 'live' : 'cached')}</Text>
+              <Text style={[styles.heroTitle, { color: '#fff' }]}>{t('grid_live')}</Text>
+              <Text style={[styles.heroSub, { color: 'rgba(255,255,255,0.7)' }]}>{cases.length} {t('nodes')} · {t(source === 'live' ? 'live' : 'cached')}</Text>
             </View>
           </View>
 
@@ -592,6 +593,10 @@ function CaseList({
                 )}
               </View>
             </GlassCard>
+
+            <View style={{ marginBottom: 12 }}>
+              <ImpactPitchPanel lang={lang} accent={colors.pink} />
+            </View>
 
             {inspectQueue.length > 0 && (
               <View style={{ marginBottom: 12 }}>

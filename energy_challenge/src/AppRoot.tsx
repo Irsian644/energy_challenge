@@ -27,6 +27,7 @@ import { roleAppImport, ROLE_META } from './roles'
 import { isExpoGo, isPhysicalDevice } from './expoGo'
 import { colors, gradients, radius, shadow } from './theme'
 import BootSplash from './BootSplash'
+import ImpactPitchPanel from './ImpactPitchPanel'
 import { FadeSlide, FloatingBubble, GlassCard, GlowButton, GlowRing, Icon } from './ui'
 
 const CitizenApp = lazy(() => import('./CitizenApp'))
@@ -426,8 +427,13 @@ function RoleSelect({
             </LinearGradient>
           </View>
           <Text style={{ color: colors.text, fontSize: 32, fontWeight: '800', letterSpacing: 0.5 }}>VoltGuard</Text>
-          <Text style={{ color: colors.muted, marginTop: 6, fontSize: 14 }}>{t('choose_role')}</Text>
+          <Text style={{ color: colors.muted, marginTop: 4, fontSize: 13, fontWeight: '600' }}>{t('pitch_tagline')}</Text>
+          <Text style={{ color: colors.muted2, marginTop: 6, fontSize: 14 }}>{t('choose_role')}</Text>
         </View>
+
+        <FadeSlide delay={40} style={{ marginBottom: 18 }}>
+          <ImpactPitchPanel lang={lang} compact accent={colors.accent} />
+        </FadeSlide>
 
         {cards.map((card, idx) => {
           const meta = ROLE_META[card.role]

@@ -96,7 +96,7 @@ export function GlassCard({
       style={[
         styles.card,
         glass && styles.cardGlass,
-        glow ? { borderColor: tint + '40' } : null,
+        glow ? { borderColor: tint + '28' } : null,
         style,
       ]}
     >
@@ -105,7 +105,7 @@ export function GlassCard({
           pointerEvents="none"
           style={[
             styles.cardGlowStrip,
-            { backgroundColor: tint, opacity: 0.22 * intensity },
+            { backgroundColor: tint, opacity: 0.12 * intensity },
           ]}
         />
       ) : null}
@@ -988,12 +988,12 @@ const tabStyles = StyleSheet.create({
   brandText: { color: colors.text, fontSize: 12, fontWeight: '800', letterSpacing: 0.3 },
   statStrip: {
     flexDirection: 'row',
-    backgroundColor: colors.glass,
+    backgroundColor: colors.surface,
     borderRadius: radius.xl,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     overflow: 'hidden',
-    ...shadow.md,
+    ...shadow.sm,
   },
   statCell: { flex: 1, alignItems: 'center', paddingVertical: 14, paddingHorizontal: 8 },
   statCellBorder: { borderLeftWidth: 1, borderLeftColor: colors.border },

@@ -152,6 +152,10 @@ export const STRINGS = {
   },
   // --- role selection ---
   choose_role: { en: 'Choose your experience', sq: 'Zgjidh përvojën tënde' },
+  pitch_tagline: {
+    en: 'AI-powered NTL detection for Albanian distribution grids',
+    sq: 'Zbulim NTL me AI për rrjetet shqiptare të shpërndarjes',
+  },
   role_citizen: { en: 'Citizen', sq: 'Qytetar' },
   role_citizen_desc: {
     en: 'Track your energy, predict your bill, get AI tips and report theft.',

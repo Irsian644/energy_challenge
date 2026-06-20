@@ -29,6 +29,7 @@ import {
 } from './operatorData'
 import OperatorTheftPanel from './OperatorTheftPanel'
 import OperatorHeroPanel from './OperatorHeroPanel'
+import ImpactPitchPanel from './ImpactPitchPanel'
 import * as H from './haptics'
 import { timeGreeting } from './humanize'
 import { useThemeSafe } from './ThemeContext'
@@ -250,6 +251,10 @@ function HomeTab({
             <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>{t('op_availability')}: {net.availability}%</Text>
           </View>
         </GlassCard>
+      </FadeSlide>
+
+      <FadeSlide delay={45} style={{ paddingHorizontal: 16, marginTop: 12 }}>
+        <ImpactPitchPanel lang={lang} compact accent={colors.accent} />
       </FadeSlide>
 
       <FadeSlide delay={60} style={{ paddingHorizontal: 16, marginTop: 14 }}>

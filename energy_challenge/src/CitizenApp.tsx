@@ -37,6 +37,7 @@ import type { Session } from './store'
 import EvidenceCapture from './EvidenceCapture'
 import { mediaForReportSubmit, type CapturedMedia, type GpsStamp } from './inspectionEvidence'
 import ReportMediaGallery from './ReportMediaGallery'
+import ImpactPitchPanel from './ImpactPitchPanel'
 
 const EnergyPieChart = lazy(() => import('./EnergyPieChart'))
 
@@ -388,6 +389,10 @@ function HomeScreen({
             </TouchableOpacity>
           )}
         </GlassCard>
+      </FadeSlide>
+
+      <FadeSlide delay={100} style={{ paddingHorizontal: 16, marginTop: 10 }}>
+        <ImpactPitchPanel lang={lang} compact accent={colors.green} />
       </FadeSlide>
 
       {/* Energy breakdown pie */}

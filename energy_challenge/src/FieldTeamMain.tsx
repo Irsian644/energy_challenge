@@ -48,6 +48,7 @@ import {
 import RouteTimelinePanel from './RouteTimelinePanel'
 import EvidenceCapture from './EvidenceCapture'
 import FieldTeamHeroPanel from './FieldTeamHeroPanel'
+import ImpactPitchPanel from './ImpactPitchPanel'
 import type { CapturedPhoto, GpsStamp } from './inspectionEvidence'
 
 type Tab = 'home' | 'tasks' | 'inspect' | 'route' | 'sync'
@@ -250,6 +251,9 @@ function HomeTab({
               : `${active} active jobs · ${pending} upcoming · ${done} completed today.`}
           </Text>
         </GlassCard>
+      </FadeSlide>
+      <FadeSlide delay={55} style={{ paddingHorizontal: 16, marginTop: 12 }}>
+        <ImpactPitchPanel lang={lang} compact accent={colors.violet} />
       </FadeSlide>
       <FadeSlide delay={80} style={{ paddingHorizontal: 16, marginTop: 14 }}>
         <SectionHeader title={t('ft_agenda')} />
