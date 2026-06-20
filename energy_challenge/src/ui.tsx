@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native'
 import { LinearGradient } from 'expo-linear-gradient'
-import { Feather } from '@expo/vector-icons'
+import Feather from '@expo/vector-icons/Feather'
 import Svg, { Circle } from 'react-native-svg'
 import { bandColor, bandFor, colors, gradients, radius, shadow, space, type } from './theme'
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { ActivityIndicator, Animated, Easing, StyleSheet, Text, View } from 'react-native'
-import { Feather } from '@expo/vector-icons'
+import Feather from '@expo/vector-icons/Feather'
 import { LinearGradient } from 'expo-linear-gradient'
 import { colors, gradients, radius } from './theme'
 
