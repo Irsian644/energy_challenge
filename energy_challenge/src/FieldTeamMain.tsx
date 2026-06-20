@@ -1,0 +1,522 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import {
+  Linking,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { StatusBar } from 'expo-status-bar'
+import { LinearGradient } from 'expo-linear-gradient'
+import { isOnline } from './api'
+import {
+  countQueueByStatus,
+  enqueueFieldUpload,
+  flushFieldQueue,
+  getFieldLastSync,
+  getFieldQueue,
+  getFieldTasks,
+  saveFieldTasks,
+  SEED_MESSAGES,
+  type FieldTask,
+} from './fieldTeamData'
+import { buildDailyAgenda, agendaToRouteStops } from './fieldBridge'
+import { getUnreadCount, subscribeNotifications } from './notifications'
+import { formatLastSync } from './offlineSync'
+import * as H from './haptics'
+import { timeGreeting } from './humanize'
+import { useThemeSafe } from './ThemeContext'
+import { makeT, type Key, type Lang } from './i18n'
+import type { Session } from './store'
+import { colors, gradients, radius, shadow } from './theme'
+import {
+  FadeSlide,
+  FloatingTabBar,
+  GlassCard,
+  GlowButton,
+  Icon,
+  type IconName,
+  Pill,
+  ScreenHeader,
+  SectionHeader,
+} from './ui'
+import RouteTimelinePanel from './RouteTimelinePanel'
+import EvidenceCapture from './EvidenceCapture'
+import type { CapturedPhoto, GpsStamp } from './inspectionEvidence'
+
+type Tab = 'home' | 'tasks' | 'inspect' | 'route' | 'sync'
+
+const PRIORITY_COLOR = {
+  critical: colors.critical,
+  high: colors.high,
+  medium: colors.medium,
+  low: colors.low,
+}
+
+export default function FieldTeamMain({
+  lang,
+  setLang,
+  session,
+  onSwitchRole,
+  onLogout,
+}: {
+  lang: Lang
+  setLang: (l: Lang) => void
+  session: Session
+  onSwitchRole: () => void
+  onLogout: () => void
+}) {
+  const insets = useSafeAreaInsets()
+  const { theme } = useThemeSafe()
+  const t = useMemo(() => makeT(lang), [lang])
+  const [tab, setTab] = useState<Tab>('home')
+  const [online, setOnline] = useState(false)
+  const [tasks, setTasks] = useState<FieldTask[]>([])
+  const [selected, setSelected] = useState<FieldTask | null>(null)
+  const [queueLen, setQueueLen] = useState(0)
+  const [refreshing, setRefreshing] = useState(false)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [capturedPhotos, setCapturedPhotos] = useState<CapturedPhoto[]>([])
+  const [gps, setGps] = useState<GpsStamp | null>(null)
+  const [checklist, setChecklist] = useState([false, false, false, false])
+
+  const [syncFailed, setSyncFailed] = useState(0)
+  const [notifBadge, setNotifBadge] = useState(0)
+
+  const load = useCallback(async () => {
+    setTasks(await getFieldTasks())
+    const queue = await getFieldQueue()
+    setQueueLen(queue.length)
+    setSyncFailed(countQueueByStatus(queue).failed)
+    setOnline(await isOnline())
+    void getUnreadCount('field_team').then(setNotifBadge)
+  }, [])
+
+  useEffect(() => {
+    void load()
+    return subscribeNotifications(() => {
+      void load()
+    })
+  }, [load])
+
+  const updateTask = async (id: string, patch: Partial<FieldTask>) => {
+    const next = tasks.map((x) => (x.id === id ? { ...x, ...patch } : x))
+    setTasks(next)
+    await saveFieldTasks(next)
+    if (selected?.id === id) setSelected({ ...selected, ...patch })
+    H.tap()
+  }
+
+  const onRefresh = async () => {
+    setRefreshing(true)
+    await load()
+    setRefreshing(false)
+  }
+
+  const sync = async () => {
+    setSyncBusy(true)
+    const result = await flushFieldQueue()
+    setQueueLen(result.remaining)
+    setSyncFailed(result.failed)
+    setOnline(await isOnline())
+    setSyncBusy(false)
+    if (result.synced > 0 && result.remaining === 0) H.success()
+    else if (result.failed > 0) H.warn()
+    else H.tap()
+  }
+
+  const agenda = useMemo(() => buildDailyAgenda(tasks), [tasks])
+  const routeStops = useMemo(() => agendaToRouteStops(agenda), [agenda])
+  const pending = tasks.filter((x) => x.status === 'pending').length
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+      <LinearGradient colors={theme.gradients.fieldTeam} style={StyleSheet.absoluteFill} />
+      <StatusBar style={theme.isDark ? 'light' : 'dark'} />
+      <View style={[styles.app, { paddingTop: insets.top }]}>
+        {tab === 'home' ? (
+          <HomeTab t={t} lang={lang} setLang={setLang} session={session} tasks={tasks} agenda={agenda} online={online} onSwitchRole={onSwitchRole} onLogout={onLogout} refreshing={refreshing} onRefresh={onRefresh} onOpenTask={(id) => { setSelected(tasks.find((x) => x.id === id) ?? null); setTab('tasks') }} />
+        ) : tab === 'tasks' ? (
+          <TasksTab t={t} tasks={tasks} selected={selected} setSelected={setSelected} onUpdate={updateTask} refreshing={refreshing} onRefresh={onRefresh} />
+        ) : tab === 'inspect' ? (
+          <InspectTab
+            t={t}
+            lang={lang}
+            task={selected ?? tasks.find((x) => x.status === 'in_progress') ?? tasks[0] ?? null}
+            notes={notes}
+            setNotes={setNotes}
+            capturedPhotos={capturedPhotos}
+            setCapturedPhotos={setCapturedPhotos}
+            gps={gps}
+            setGps={setGps}
+            checklist={checklist}
+            setChecklist={setChecklist}
+            onUpload={async (label, uri) => {
+              if (!selected) return
+              await enqueueFieldUpload({ taskId: selected.id, kind: 'photo', label, uri })
+              setQueueLen((await getFieldQueue()).length)
+              H.success()
+            }}
+          />
+        ) : tab === 'route' ? (
+          <RouteTab t={t} tasks={tasks} routeStops={routeStops} onSelect={(id) => { const task = tasks.find((x) => x.id === id); if (task) { setSelected(task); setTab('inspect') } }} refreshing={refreshing} onRefresh={onRefresh} />
+        ) : (
+          <SyncTab t={t} queueLen={queueLen} syncFailed={syncFailed} online={online} busy={syncBusy} onSync={sync} messages={SEED_MESSAGES} refreshing={refreshing} onRefresh={onRefresh} />
+        )}
+        <TabBar t={t} tab={tab} setTab={setTab} queueLen={queueLen} pending={pending} notifBadge={notifBadge} />
+      </View>
+    </View>
+  )
+}
+
+function HomeTab({
+  t, lang, setLang, session, tasks, agenda, online, onSwitchRole, onLogout, refreshing, onRefresh, onOpenTask,
+}: {
+  t: (k: Key) => string
+  lang: Lang
+  setLang: (l: Lang) => void
+  session: Session
+  tasks: FieldTask[]
+  agenda: ReturnType<typeof buildDailyAgenda>
+  online: boolean
+  onSwitchRole: () => void
+  onLogout: () => void
+  refreshing: boolean
+  onRefresh: () => void
+  onOpenTask: (id: string) => void
+}) {
+  const active = tasks.filter((x) => x.status === 'accepted' || x.status === 'in_progress').length
+  const pending = tasks.filter((x) => x.status === 'pending').length
+  const done = tasks.filter((x) => x.status === 'completed').length
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
+      <View style={styles.header}>
+        <View style={{ flex: 1 }}>
+          <LinearGradient colors={gradients.violet} style={styles.logo}><Icon name="tool" size={20} color="#fff" /></LinearGradient>
+          <Text style={styles.hello}>{timeGreeting(lang)}, {session.name.split(' ')[0]}</Text>
+          <Text style={styles.headerSub}>{t('role_field')}</Text>
+        </View>
+        <View style={{ alignItems: 'flex-end', gap: 8 }}>
+          <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
+          <View style={styles.langToggle}>
+            {(['en', 'sq'] as Lang[]).map((l) => (
+              <TouchableOpacity key={l} onPress={() => setLang(l)} style={[styles.langBtn, lang === l && styles.langBtnActive]}>
+                <Text style={{ color: lang === l ? '#fff' : colors.muted, fontSize: 11, fontWeight: '800' }}>{l.toUpperCase()}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <TouchableOpacity onPress={onSwitchRole} style={styles.gearBtn}><Icon name="repeat" size={16} color={colors.text} /></TouchableOpacity>
+            <TouchableOpacity onPress={() => { H.warn(); onLogout() }} style={styles.gearBtn}><Icon name="log-out" size={16} color={colors.text} /></TouchableOpacity>
+          </View>
+        </View>
+      </View>
+      <FadeSlide delay={30} style={{ paddingHorizontal: 16 }}>
+        <GlassCard glow={colors.violet} glass>
+          <Text style={styles.cardTitle}>{t('ft_daily_summary')}</Text>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            {[
+              { label: t('ft_assigned'), value: active, color: colors.accent },
+              { label: t('ft_upcoming'), value: pending, color: colors.high },
+              { label: t('status_completed'), value: done, color: colors.low },
+            ].map((s) => (
+              <View key={s.label} style={styles.statBox}>
+                <Text style={{ color: s.color, fontSize: 24, fontWeight: '800' }}>{s.value}</Text>
+                <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '600', marginTop: 4 }}>{s.label}</Text>
+              </View>
+            ))}
+          </View>
+        </GlassCard>
+      </FadeSlide>
+      <FadeSlide delay={80} style={{ paddingHorizontal: 16, marginTop: 14 }}>
+        <SectionHeader title={t('ft_agenda')} />
+        {agenda.length ? agenda.slice(0, 5).map((item) => (
+          <Pressable key={item.task.id} onPress={() => onOpenTask(item.task.id)}>
+            <GlassCard style={{ marginBottom: 10 }} glow={PRIORITY_COLOR[item.task.priority]}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                <Text style={{ color: colors.muted, fontWeight: '800' }}>#{item.order}</Text>
+                <Text style={{ color: colors.muted, fontSize: 11 }}>{item.eta}</Text>
+              </View>
+              <Text style={{ color: colors.text, fontWeight: '700', marginTop: 6 }}>{item.task.title}</Text>
+              <Text style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}>{item.task.district}</Text>
+            </GlassCard>
+          </Pressable>
+        )) : (
+          <GlassCard><Text style={{ color: colors.muted }}>{t('queue_empty')}</Text></GlassCard>
+        )}
+      </FadeSlide>
+      <FadeSlide delay={100} style={{ paddingHorizontal: 16, marginTop: 6 }}>
+        <SectionHeader title={t('ft_work_orders')} />
+        {tasks.slice(0, 3).map((task) => (
+          <TaskCard key={task.id} t={t} task={task} compact />
+        ))}
+      </FadeSlide>
+    </ScrollView>
+  )
+}
+
+function TasksTab({
+  t, tasks, selected, setSelected, onUpdate, refreshing, onRefresh,
+}: {
+  t: (k: Key) => string
+  tasks: FieldTask[]
+  selected: FieldTask | null
+  setSelected: (t: FieldTask | null) => void
+  onUpdate: (id: string, patch: Partial<FieldTask>) => void
+  refreshing: boolean
+  onRefresh: () => void
+}) {
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
+      <ScreenHeader title={t('ft_tasks')} subtitle={`${tasks.length} ${t('ft_assigned').toLowerCase()}`} />
+      {tasks.map((task, i) => (
+        <FadeSlide key={task.id} delay={30 + i * 25}>
+          <Pressable onPress={() => { H.tap(); setSelected(task) }}>
+            <TaskCard t={t} task={task} active={selected?.id === task.id} />
+          </Pressable>
+          {selected?.id === task.id && task.status === 'pending' && (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: -4, marginBottom: 8 }}>
+              <GlowButton label={t('ft_accept')} onPress={() => onUpdate(task.id, { status: 'accepted' })} colorsArr={gradients.success} style={{ flex: 1 }} />
+              <GlowButton label={t('ft_reject')} onPress={() => onUpdate(task.id, { status: 'rejected' })} colorsArr={gradients.danger} style={{ flex: 1 }} />
+            </View>
+          )}
+          {selected?.id === task.id && (task.status === 'accepted' || task.status === 'in_progress') && (
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: -4, marginBottom: 8 }}>
+              {task.status === 'accepted' ? (
+                <GlowButton label={t('ft_start')} onPress={() => onUpdate(task.id, { status: 'in_progress' })} colorsArr={gradients.blue} style={{ flex: 1 }} />
+              ) : (
+                <GlowButton label={t('ft_complete')} onPress={() => onUpdate(task.id, { status: 'completed' })} colorsArr={gradients.success} style={{ flex: 1 }} />
+              )}
+            </View>
+          )}
+        </FadeSlide>
+      ))}
+    </ScrollView>
+  )
+}
+
+function TaskCard({ t, task, compact, active }: { t: (k: Key) => string; task: FieldTask; compact?: boolean; active?: boolean }) {
+  return (
+    <GlassCard glow={PRIORITY_COLOR[task.priority]} style={{ ...(active ? { borderColor: colors.violet + '66' } : {}), ...(compact ? { marginBottom: 10 } : {}) }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 14, flex: 1, paddingRight: 8 }}>{task.title}</Text>
+        <Pill label={t(task.priority as Key)} color={PRIORITY_COLOR[task.priority]} />
+      </View>
+      <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>{task.id} · {task.district}</Text>
+      {!compact && (
+        <>
+          <Text style={{ color: colors.text, fontSize: 12.5, marginTop: 8 }}>{task.notes}</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10 }}>
+            <Text style={{ color: colors.muted, fontSize: 11 }}>{t('ft_due')}: {task.due}</Text>
+            <Pill label={t(`status_${task.status}` as Key) || task.status.replace('_', ' ')} color={colors.accent} />
+          </View>
+        </>
+      )}
+    </GlassCard>
+  )
+}
+
+function InspectTab({
+  t,
+  lang,
+  task,
+  notes,
+  setNotes,
+  capturedPhotos,
+  setCapturedPhotos,
+  gps,
+  setGps,
+  checklist,
+  setChecklist,
+  onUpload,
+}: {
+  t: (k: Key) => string
+  lang: Lang
+  task: FieldTask | null
+  notes: string
+  setNotes: (v: string) => void
+  capturedPhotos: CapturedPhoto[]
+  setCapturedPhotos: (p: CapturedPhoto[]) => void
+  gps: GpsStamp | null
+  setGps: (g: GpsStamp | null) => void
+  checklist: boolean[]
+  setChecklist: (v: boolean[]) => void
+  onUpload: (label: string, uri?: string) => void
+}) {
+  const sq = lang === 'sq'
+  const items = [t('ft_check_visual'), t('ft_check_safety'), t('ft_check_measurements'), t('ft_check_photos')]
+  if (!task) {
+    return (
+      <View style={styles.center}>
+        <Text style={{ color: colors.muted }}>{t('no_results')}</Text>
+      </View>
+    )
+  }
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 12 }}>
+      <ScreenHeader title={t('ft_inspect')} subtitle={task.id} />
+      <GlassCard glow={colors.violet} glass>
+        <Text style={styles.cardTitle}>{task.title}</Text>
+        <Text style={{ color: colors.muted, fontSize: 12 }}>{task.location}</Text>
+        <TextInput value={notes} onChangeText={setNotes} placeholder={t('ft_add_notes')} placeholderTextColor={colors.muted2} multiline style={[styles.input, { minHeight: 80, marginTop: 12 }]} />
+      </GlassCard>
+      <SectionHeader title={t('ft_checklist')} />
+      {items.map((label, i) => (
+        <Pressable key={label} onPress={() => { H.tap(); const c = [...checklist]; c[i] = !c[i]; setChecklist(c) }}>
+          <GlassCard style={{ marginBottom: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Icon name={checklist[i] ? 'check-circle' : 'circle'} size={18} color={checklist[i] ? colors.low : colors.muted2} />
+              <Text style={{ color: colors.text, fontWeight: '600', flex: 1 }}>{label}</Text>
+            </View>
+          </GlassCard>
+        </Pressable>
+      ))}
+      <SectionHeader title={t('ft_evidence')} />
+      <GlassCard glow={colors.violet} glass pad={0} style={{ overflow: 'hidden' }}>
+        <EvidenceCapture
+          photos={capturedPhotos}
+          onPhotosChange={(next) => {
+            setCapturedPhotos(next)
+            const added = next[next.length - 1]
+            if (added && next.length > capturedPhotos.length) {
+              onUpload('field_photo.jpg', added.uri)
+            }
+          }}
+          gps={gps}
+          onGpsChange={setGps}
+          labels={{
+            title: sq ? 'Dëshmi terreni' : 'Field evidence',
+            subtitle: sq ? 'Foto + GPS për raport' : 'Photo + GPS for report',
+            camera: t('ft_add_photo'),
+            gallery: sq ? 'Galeri' : 'Gallery',
+            gps: 'GPS',
+            gpsReady: sq ? 'Lokacioni u regjistrua' : 'Location stamped',
+            gpsMissing: sq ? 'Regjistro GPS para mbylljes' : 'Stamp GPS before closure',
+            noPhotos: sq ? 'Kap foto të meterit / instalimit' : 'Capture meter / installation photos',
+          }}
+        />
+      </GlassCard>
+      <Text style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}>
+        {capturedPhotos.length + (task?.photos ?? 0)} {t('photo_added')}
+      </Text>
+      <SectionHeader title={t('ft_report_fault')} />
+      {[t('ft_report_fault'), t('ft_report_hazard'), t('ft_emergency')].map((label) => (
+        <Pressable key={label} onPress={() => { H.warn(); onUpload(label) }} style={{ marginBottom: 8 }}>
+          <GlassCard><Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text></GlassCard>
+        </Pressable>
+      ))}
+      <GlowButton label={t('ft_closure')} onPress={() => H.success()} colorsArr={gradients.success} />
+    </ScrollView>
+  )
+}
+
+function RouteTab({
+  t, tasks, routeStops, onSelect, refreshing, onRefresh,
+}: {
+  t: (k: Key) => string
+  tasks: FieldTask[]
+  routeStops: ReturnType<typeof agendaToRouteStops>
+  onSelect: (id: string) => void
+  refreshing: boolean
+  onRefresh: () => void
+}) {
+  const openMaps = (task: FieldTask) => {
+    H.tap()
+    Linking.openURL(`https://www.openstreetmap.org/?mlat=${task.lat}&mlon=${task.lon}#map=17/${task.lat}/${task.lon}`).catch(() => {})
+  }
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
+      <ScreenHeader title={t('ft_route')} subtitle={t('route_tap_hint')} />
+      {routeStops.length ? (
+        <RouteTimelinePanel stops={routeStops} totalKm={Math.round(routeStops.length * 3.2 * 10) / 10} onPressStop={(s) => onSelect(s.id)} />
+      ) : (
+        <GlassCard><Text style={{ color: colors.muted }}>{t('route_empty')}</Text></GlassCard>
+      )}
+      <SectionHeader title={t('ft_location')} />
+      {tasks.filter((x) => x.status === 'accepted' || x.status === 'in_progress').map((task) => (
+        <Pressable key={task.id} onPress={() => openMaps(task)}>
+          <GlassCard style={{ marginBottom: 8 }}>
+            <Text style={{ color: colors.text, fontWeight: '700' }}>{task.title}</Text>
+            <Text style={{ color: colors.muted, fontSize: 11, marginTop: 4 }}>{task.location}</Text>
+          </GlassCard>
+        </Pressable>
+      ))}
+    </ScrollView>
+  )
+}
+
+function SyncTab({
+  t, queueLen, syncFailed, online, busy, onSync, messages, refreshing, onRefresh,
+}: {
+  t: (k: Key) => string
+  queueLen: number
+  syncFailed: number
+  online: boolean
+  busy: boolean
+  onSync: () => void
+  messages: typeof SEED_MESSAGES
+  refreshing: boolean
+  onRefresh: () => void
+}) {
+  const [lastSync, setLastSync] = useState<string | null>(null)
+  useEffect(() => {
+    void getFieldLastSync().then(setLastSync)
+  }, [queueLen])
+
+  return (
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
+      <ScreenHeader title={t('sync')} subtitle={queueLen ? t('pending_sync') : t('nothing_pending')} />
+      <GlassCard glow={queueLen ? colors.high : colors.low} glass>
+        <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 20 }}>{t('ft_sync_help')}</Text>
+        <Text style={{ color: colors.text, fontWeight: '800', fontSize: 22, marginTop: 12 }}>{queueLen} {t('ft_offline_queue').toLowerCase()}</Text>
+        {syncFailed > 0 ? (
+          <Text style={{ color: colors.critical, marginTop: 8, fontWeight: '700' }}>{t('sync_failed_count')}: {syncFailed}</Text>
+        ) : null}
+        <Text style={{ color: colors.muted, fontSize: 12, marginTop: 10 }}>{t('last_sync')}: {formatLastSync(lastSync, t('never'))}</Text>
+        <GlowButton label={busy ? t('syncing') : t('sync_now')} onPress={onSync} disabled={busy || !online} colorsArr={gradients.violet} style={{ marginTop: 16 }} />
+      </GlassCard>
+      <SectionHeader title={t('ft_messages')} />
+      {messages.map((m) => (
+        <GlassCard key={m.id} glow={m.urgent ? colors.high : colors.accent} style={{ marginBottom: 8 }}>
+          <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '700' }}>{m.from} · {m.time}</Text>
+          <Text style={{ color: colors.text, fontSize: 13, marginTop: 6, lineHeight: 19 }}>{m.text}</Text>
+        </GlassCard>
+      ))}
+    </ScrollView>
+  )
+}
+
+function TabBar({ t, tab, setTab, queueLen, pending, notifBadge }: { t: (k: Key) => string; tab: Tab; setTab: (x: Tab) => void; queueLen: number; pending: number; notifBadge: number }) {
+  const items: { key: Tab; icon: IconName; label: string }[] = [
+    { key: 'home', icon: 'home', label: t('ft_home') },
+    { key: 'tasks', icon: 'clipboard', label: t('ft_tasks') },
+    { key: 'inspect', icon: 'check-square', label: t('ft_inspect') },
+    { key: 'route', icon: 'navigation', label: t('ft_route') },
+    { key: 'sync', icon: 'refresh-cw', label: t('sync') },
+  ]
+  return (
+    <FloatingTabBar items={items} active={tab} onSelect={(k) => { H.tap(); setTab(k) }} badge={{ sync: queueLen, tasks: pending, home: notifBadge }} accent={colors.violet} />
+  )
+}
+
+const styles = StyleSheet.create({
+  app: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  header: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
+  logo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 10, ...shadow.sm },
+  hello: { color: colors.text, fontSize: 22, fontWeight: '800' },
+  headerSub: { color: colors.muted, fontSize: 12, marginTop: 2 },
+  langToggle: { flexDirection: 'row', backgroundColor: colors.surfaceSoft, borderRadius: 999, padding: 3, borderWidth: 1, borderColor: colors.border },
+  langBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  langBtnActive: { backgroundColor: colors.violet },
+  gearBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  cardTitle: { color: colors.text, fontWeight: '800', fontSize: 16, marginBottom: 8 },
+  statBox: { flex: 1, backgroundColor: colors.surfaceSoft, borderRadius: radius.lg, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  input: { backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.text, fontSize: 14 },
+})

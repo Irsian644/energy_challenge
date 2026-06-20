@@ -216,72 +216,137 @@ _SUGGESTIONS = {
 
 
 def assistant_reply(state, message: str, customer_id: str | None, lang: str = "en") -> dict:
+    """Data-driven bilingual assistant — mirrors mobile assistantEngine logic."""
     text = message.lower().strip()
     L = "sq" if lang == "sq" else "en"
     ov = overview(state, customer_id, L) if customer_id else None
 
     def s(*words: str) -> bool:
-        return any(w in text for w in words)
+        n = text
+        for w in words:
+            if w.lower() in n:
+                return True
+        return False
 
-    if s("hello", "hi", "hey", "përshëndetje", "tung", "ckemi", "ç'kemi"):
-        reply = {
-            "en": "Hi! I'm your VoltGuard energy assistant. Ask me about your bill, usage, savings, or reporting suspected theft.",
-            "sq": "Tung! Jam asistenti yt i energjisë VoltGuard. Më pyet për faturën, konsumin, kursimet ose raportimin e një vjedhjeje.",
-        }[L]
-    elif s("bill", "cost", "pay", "fatura", "kosto", "pages"):
+    def fmt_bill(o):
+        return f"{int(o['predicted_bill']):,} {o['currency']}"
+
+    def change_lbl(o):
+        sign = "+" if o["change_pct"] >= 0 else ""
+        if L == "sq":
+            return f"{sign}{o['change_pct']}% krahasuar me muajin e kaluar"
+        return f"{sign}{o['change_pct']}% vs last month"
+
+    def top_tips(o, n=2):
+        recs = o.get("recommendations") or []
+        if not recs:
+            return "LED, standby off, off-peak appliances" if L == "en" else "LED, fik gatishmërinë, oraret me tarifë të ulët"
+        return "; ".join(f"{r['title']} (−{r['saving_kwh']} kWh/mo)" for r in recs[:n])
+
+    if s("hello", "hi", "hey", "përshëndetje", "pershendetje", "tung", "ckemi", "ç'kemi", "mire"):
         if ov:
             reply = {
-                "en": f"Based on your current usage, your projected bill this month is ~{int(ov['predicted_bill']):,} {ov['currency']} ({ov['predicted_month_kwh']} kWh). That's {ov['change_pct']:+.0f}% vs last month.",
-                "sq": f"Bazuar në konsumin tënd, fatura e parashikuar këtë muaj është ~{int(ov['predicted_bill']):,} {ov['currency']} ({ov['predicted_month_kwh']} kWh). Kjo është {ov['change_pct']:+.0f}% krahasuar me muajin e kaluar.",
+                "en": f"Hi! You're at {ov['month_kwh']:.0f} kWh in {ov['district']}. Predicted bill: {fmt_bill(ov)} ({change_lbl(ov)}). How can I help?",
+                "sq": f"Tung! Ke {ov['month_kwh']:.0f} kWh në {ov['district']}. Fatura e parashikuar: {fmt_bill(ov)} ({change_lbl(ov)}). Si mund të ndihmoj?",
             }[L]
         else:
             reply = {
-                "en": "I can estimate your monthly bill from your smart-meter data once your account is linked.",
-                "sq": "Mund ta vlerësoj faturën tënde mujore nga të dhënat e matësit sapo llogaria të lidhet.",
+                "en": "Hi! I'm your VoltGuard energy assistant. Ask about your bill, usage, savings, or reporting theft.",
+                "sq": "Tung! Jam asistenti yt i energjisë. Pyet për faturën, konsumin, kursimet ose vjedhjen.",
             }[L]
-    elif s("save", "saving", "reduce", "lower", "kursej", "kursim", "ul"):
-        tips = ", ".join(r["title"] for r in (ov["recommendations"] if ov else []))
-        reply = {
-            "en": f"Here are personalised ways to save: {tips}. Small habit changes can cut 10-20% off your bill.",
-            "sq": f"Ja disa mënyra të personalizuara për të kursyer: {tips}. Ndryshime të vogla mund të ulin 10-20% të faturës.",
-        }[L]
+    elif s("bill", "cost", "pay", "fatura", "kosto", "pages", "invoice"):
+        if ov:
+            reply = {
+                "en": f"Predicted bill: ~{fmt_bill(ov)} · {ov['month_kwh']:.0f} kWh so far · projection {ov['predicted_month_kwh']:.0f} kWh · {change_lbl(ov)} · today {ov['today_kwh']:.1f} kWh. Tariff: {TARIFF_ALL:.0f} ALL/kWh.",
+                "sq": f"Fatura e parashikuar: ~{fmt_bill(ov)} · {ov['month_kwh']:.0f} kWh deri tani · projeksion {ov['predicted_month_kwh']:.0f} kWh · {change_lbl(ov)} · sot {ov['today_kwh']:.1f} kWh. Tarifa: {TARIFF_ALL:.0f} ALL/kWh.",
+            }[L]
+        else:
+            reply = {"en": "Link your account to see bill estimates.", "sq": "Lidh llogarinë për vlerësim fature."}[L]
+    elif s("save", "saving", "reduce", "lower", "kursej", "kursim", "ul", "efikas"):
+        if ov:
+            reply = {
+                "en": f"Personal tips: {top_tips(ov)}. Small changes cut 10–20% off your bill. Off-peak in {ov['district']}: usually 22:00–06:00.",
+                "sq": f"Këshilla: {top_tips(ov)}. Ndryshime të vogla ulin faturën 10–20%. Oraret e ulëta në {ov['district']}: zakonisht 22:00–06:00.",
+            }[L]
+        else:
+            reply = {"en": "Use LEDs, cut standby, run washer off-peak.", "sq": "Përdor LED, fik gatishmërinë, lavatriçen në oraret e ulëta."}[L]
     elif s("normal", "high", "usage", "anomaly", "spike", "konsum", "larte", "lartë"):
         if ov:
-            if ov["anomaly"]:
+            if ov["anomaly"] or ov["change_pct"] > 25:
                 reply = {
-                    "en": f"Your usage looks unusually high — {ov['change_pct']:+.0f}% vs last month. Check for always-on appliances or possible meter issues.",
-                    "sq": f"Konsumi yt duket jashtëzakonisht i lartë — {ov['change_pct']:+.0f}% kundrejt muajit të kaluar. Kontrollo pajisjet që rrinë gjithmonë ndezur ose probleme të mundshme me matësin.",
+                    "en": f"Usage is unusual — {change_lbl(ov)}. Check water heater, heating, AC, standby. Live power: {ov['live_kw']:.2f} kW.",
+                    "sq": f"Konsumi është i pazakontë — {change_lbl(ov)}. Kontrollo bojlerin, ngrohjen, kondicionerin, gatishmërinë. Live: {ov['live_kw']:.2f} kW.",
                 }[L]
             else:
                 reply = {
-                    "en": f"Your usage looks normal ({ov['change_pct']:+.0f}% vs last month). Nothing to worry about.",
-                    "sq": f"Konsumi yt duket normal ({ov['change_pct']:+.0f}% kundrejt muajit të kaluar). S'ka pse të shqetësohesh.",
+                    "en": f"Usage looks normal — {ov['month_kwh']:.0f} kWh ({change_lbl(ov)}). Risk score: {ov['risk_score']:.0f}/100.",
+                    "sq": f"Konsumi duket normal — {ov['month_kwh']:.0f} kWh ({change_lbl(ov)}). Skor rreziku: {ov['risk_score']:.0f}/100.",
                 }[L]
         else:
-            reply = {
-                "en": "I can check whether your usage is normal once your meter is linked.",
-                "sq": "Mund të kontrolloj nëse konsumi yt është normal sapo matësi të lidhet.",
-            }[L]
-    elif s("theft", "steal", "report", "tampering", "vjedhje", "raporto", "manipulim"):
+            reply = {"en": "Link your meter to check usage.", "sq": "Lidh matësin për të kontrolluar konsumin."}[L]
+    elif s("theft", "steal", "report", "tampering", "vjedhje", "raporto", "manipulim", "bypass", "ilegal"):
         reply = {
-            "en": "To report suspected energy theft, open the Report tab, describe what you saw, add photos as evidence, and submit. You can track the status anytime.",
-            "sq": "Për të raportuar një vjedhje të dyshuar, hap skedën Raporto, përshkruaj çfarë pe, shto foto si provë dhe dërgo. Mund ta ndjekësh statusin në çdo kohë.",
+            "en": "Open Report tab → choose type → add photos → submit (anonymous OK). Operator responds in 24–48h.",
+            "sq": "Hap Raporto → zgjidh llojin → shto foto → dërgo (anonim OK). Operatori përgjigjet në 24–48 orë.",
         }[L]
     elif s("co2", "carbon", "environment", "green", "mjedis", "karbon"):
         if ov:
             reply = {
-                "en": f"Your projected footprint is ~{ov['co2_kg']} kg CO₂ this month.",
-                "sq": f"Gjurma jote e parashikuar është ~{ov['co2_kg']} kg CO₂ këtë muaj.",
+                "en": f"Projected footprint: ~{ov['co2_kg']:.0f} kg CO₂ ({ov['predicted_month_kwh']:.0f} kWh). Cut 10% → save ~{ov['co2_kg'] * 0.1:.0f} kg.",
+                "sq": f"Gjurma: ~{ov['co2_kg']:.0f} kg CO₂ ({ov['predicted_month_kwh']:.0f} kWh). Ul 10% → kursen ~{ov['co2_kg'] * 0.1:.0f} kg.",
             }[L]
         else:
+            reply = {"en": "Link account for CO₂ estimate.", "sq": "Lidh llogarinë për vlerësim CO₂."}[L]
+    elif s("live", "now", "tani", "power", "fuqi", "kw"):
+        if ov:
             reply = {
-                "en": "I can estimate your carbon footprint from your consumption.",
-                "sq": "Mund ta vlerësoj gjurmën tënde të karbonit nga konsumi yt.",
+                "en": f"Live power: {ov['live_kw']:.2f} kW · today {ov['today_kwh']:.1f} kWh · month {ov['month_kwh']:.0f} kWh.",
+                "sq": f"Fuqi live: {ov['live_kw']:.2f} kW · sot {ov['today_kwh']:.1f} kWh · muaj {ov['month_kwh']:.0f} kWh.",
             }[L]
+        else:
+            reply = {"en": "Link meter for live readings.", "sq": "Lidh matësin për lexime live."}[L]
+    elif s("compare", "krahas", "last month", "muajin e kaluar"):
+        if ov:
+            reply = {
+                "en": f"This month {ov['month_kwh']:.0f} kWh vs last {ov['prev_month_kwh']:.0f} kWh ({change_lbl(ov)}). Bill ~{fmt_bill(ov)}.",
+                "sq": f"Këtë muaj {ov['month_kwh']:.0f} kWh vs {ov['prev_month_kwh']:.0f} kWh ({change_lbl(ov)}). Fatura ~{fmt_bill(ov)}.",
+            }[L]
+        else:
+            reply = {"en": "Link account for comparison.", "sq": "Lidh llogarinë për krahasim."}[L]
+    elif s("heat", "ngroh", "boiler", "bojler"):
+        reply = {
+            "en": "Heating ~28% of bill. Lower thermostat 1°C → ~6% savings. Service boiler annually.",
+            "sq": "Ngrohja ~28% e faturës. Ul termostatin 1°C → ~6% kursim. Servis bojlerin çdo vit.",
+        }[L]
+    elif s("cool", "ac", "kondicion", "ftoh"):
+        reply = {
+            "en": "Set AC to 24°C, clean filters monthly, close windows when running.",
+            "sq": "Vendos kondicionerin 24°C, pastro filtrat çdo muaj, mbyll dritaret.",
+        }[L]
+    elif s("tariff", "price", "cmim", "çmim", "lek"):
+        if ov:
+            reply = {
+                "en": f"Tariff {TARIFF_ALL:.0f} ALL/kWh. At {ov['month_kwh']:.0f} kWh → ~{int(ov['month_kwh'] * TARIFF_ALL):,} ALL before fees.",
+                "sq": f"Tarifa {TARIFF_ALL:.0f} ALL/kWh. Me {ov['month_kwh']:.0f} kWh → ~{int(ov['month_kwh'] * TARIFF_ALL):,} ALL pa taksa.",
+            }[L]
+        else:
+            reply = {"en": f"Residential tariff: {TARIFF_ALL:.0f} ALL/kWh.", "sq": f"Tarifa rezidenciale: {TARIFF_ALL:.0f} ALL/kWh."}[L]
+    elif s("help", "ndihm", "cfare", "çfarë"):
+        reply = {
+            "en": "Ask about: bill, usage, savings, live power, theft reports, CO₂, heating, AC.",
+            "sq": "Pyet për: faturën, konsumin, kursimet, fuqinë live, vjedhjen, CO₂, ngrohjen, kondicionerin.",
+        }[L]
+    elif s("faleminderit", "thanks", "thank"):
+        reply = {"en": "You're welcome! ⚡", "sq": "S'ka përse! ⚡"}[L]
+    elif ov:
+        reply = {
+            "en": f"Based on your data: {ov['month_kwh']:.0f} kWh ({change_lbl(ov)}), bill ~{fmt_bill(ov)}, live {ov['live_kw']:.2f} kW. Ask about bill, savings, usage, or theft.",
+            "sq": f"Sipas të dhënave: {ov['month_kwh']:.0f} kWh ({change_lbl(ov)}), fatura ~{fmt_bill(ov)}, live {ov['live_kw']:.2f} kW. Pyet për faturën, kursimet, konsumin ose vjedhjen.",
+        }[L]
     else:
         reply = {
-            "en": "I can help with your bill, energy-saving tips, checking if your usage is normal, or reporting theft. What would you like to know?",
-            "sq": "Mund të të ndihmoj me faturën, këshilla kursimi, të kontrolloj nëse konsumi është normal, ose me raportimin e vjedhjes. Çfarë do të dish?",
+            "en": "Ask about your bill, savings, usage, or reporting theft.",
+            "sq": "Pyet për faturën, kursimet, konsumin ose vjedhjen.",
         }[L]
 
     return {"reply": reply, "suggestions": _SUGGESTIONS[L]}

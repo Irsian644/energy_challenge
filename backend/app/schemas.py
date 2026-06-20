@@ -10,6 +10,9 @@ class InspectionCreate(BaseModel):
     status: str | None = "scheduled"
     scheduled_for: str | None = None
     notes: str | None = ""
+    gps_lat: float | None = None
+    gps_lon: float | None = None
+    photos: list[str] | None = None
 
 
 class InspectionUpdate(BaseModel):

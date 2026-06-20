@@ -8,8 +8,15 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import citizen as cz
-from .analysis import analyze_series, build_explanations, district_context, peer_comparison
+from .analysis import (
+    analyze_series,
+    build_explanations,
+    district_context,
+    peer_comparison,
+    peer_percentile_benchmark,
+)
 from .data_loader import dataset_from_upload
+from .spatial import compute_spatial_hotspots, feeder_loss_estimates
 from .schemas import (
     AssistantIn,
     FeedbackIn,
@@ -206,11 +213,13 @@ def customer_analysis(customer_id: str) -> dict:
     peer_mean = peer_matrix.mean(axis=0)
     peer = peer_comparison(series, peer_mean)
     area = district_context(st, customer_id)
+    peer_rank = peer_percentile_benchmark(st, customer_id, series)
 
     return {
         "customer_id": customer_id,
         "analysis": analysis,
         "peer_comparison": peer,
+        "peer_percentile": peer_rank,
         "district_context": area,
         "explanations": build_explanations(st, customer_id),
         "risk_score": result["risk_score"],
@@ -354,6 +363,87 @@ def regions() -> list[dict]:
         )
     out.sort(key=lambda x: x["avg_risk"], reverse=True)
     return out
+
+
+@app.get("/api/hotspots/spatial")
+def spatial_hotspots(
+    min_risk: float = Query(35.0),
+    limit: int = Query(12, le=20),
+) -> dict:
+    """DBSCAN geographic clusters of anomalous consumption — theft-prone zones."""
+    st = get_state()
+    points = []
+    for r in st.engine.results:
+        if r["risk_score"] < min_risk:
+            continue
+        cust = st.customers_by_id[r["id"]]
+        points.append(
+            {
+                "id": r["id"],
+                "name": cust["name"],
+                "lat": cust["lat"],
+                "lon": cust["lon"],
+                "district": cust["district"],
+                "risk_score": r["risk_score"],
+            }
+        )
+    zones = compute_spatial_hotspots(points)[:limit]
+    return {
+        "algorithm": "DBSCAN",
+        "total_points": len(points),
+        "zones": zones,
+        "summary": (
+            f"{len(zones)} geographic anomaly zones detected from {len(points)} flagged customers."
+            if zones
+            else "No significant spatial clusters at current thresholds."
+        ),
+    }
+
+
+@app.get("/api/feeders/ntl-risk")
+def feeders_ntl_risk(limit: int = Query(8, le=15)) -> list[dict]:
+    """Feeder-level non-technical loss risk ranking."""
+    st = get_state()
+    return feeder_loss_estimates(st)[:limit]
+
+
+@app.get("/api/model/intelligence")
+def model_intelligence() -> dict:
+    """AI model card — methods, signals, and challenge coverage for judges."""
+    st = get_state()
+    eng = st.engine
+    return {
+        "platform": "VoltGuard AI",
+        "methods": [
+            {"name": "Isolation Forest", "role": "Unsupervised anomaly detection", "weight": "40% risk fusion"},
+            {"name": "Gradient Boosting", "role": "Supervised fraud classification", "weight": "60% risk fusion"},
+            {"name": "K-Means", "role": "Consumption profiling & peer clusters", "weight": "Peer benchmark"},
+            {"name": "DBSCAN", "role": "Geographic hotspot detection", "weight": "Spatial zones"},
+        ],
+        "signals": [
+            "Historical consumption baseline vs recent period",
+            "Deviation from segment+district peer percentile",
+            "Sudden drops, spikes, and near-zero reading days",
+            "District and transformer concentration patterns",
+            "Feeder capacity vs billed usage gap",
+        ],
+        "metrics": eng.metrics,
+        "features_count": len(eng.results[0]["features"]) if eng.results else 0,
+        "customers_scored": len(eng.results),
+        "data_source": st.data_source,
+        "challenge_coverage": {
+            "anomaly_detection": True,
+            "risk_scoring": True,
+            "historical_analysis": True,
+            "factor_explanations": True,
+            "anomaly_map": True,
+            "spatial_hotspots": True,
+            "peer_comparison": True,
+            "field_inspection": True,
+            "feedback_loop": True,
+            "csv_upload": True,
+        },
+    }
 
 
 @app.get("/api/clusters")

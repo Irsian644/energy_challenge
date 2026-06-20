@@ -134,6 +134,86 @@ def peer_comparison(series: np.ndarray, peer_mean: np.ndarray) -> dict:
     return {"deviation_pct": dev, "customer_kwh": round(cust_recent, 2), "peer_kwh": round(peer_recent, 2), "message": msg}
 
 
+def peer_percentile_benchmark(
+    st,
+    customer_id: str,
+    series: np.ndarray,
+) -> dict:
+    """
+    Rank customer vs peers with same segment + district (fallback: cluster).
+    Returns percentile, quartiles, and nearest exemplar customers.
+    """
+    cust = st.customers_by_id[customer_id]
+    result = st.result_by_id[customer_id]
+    segment = cust["segment"]
+    district = cust["district"]
+    cluster = result["cluster"]
+
+    peer_ids: list[str] = []
+    for r in st.engine.results:
+        if r["id"] == customer_id:
+            continue
+        c = st.customers_by_id[r["id"]]
+        if c["segment"] == segment and c["district"] == district:
+            peer_ids.append(r["id"])
+
+    match_type = "segment_district"
+    if len(peer_ids) < 8:
+        peer_ids = [
+            r["id"]
+            for r in st.engine.results
+            if r["id"] != customer_id and r["cluster"] == cluster
+        ]
+        match_type = "cluster"
+
+    if len(peer_ids) < 3:
+        return {"percentile": 50, "message": "Not enough peers for ranking.", "match_type": "none"}
+
+    cust_recent = float(np.mean(series[-14:]))
+    peer_recent = [
+        float(np.mean(st.series_by_id[pid][-14:]))
+        for pid in peer_ids
+        if len(st.series_by_id[pid]) >= 14
+    ]
+    if not peer_recent:
+        return {"percentile": 50, "message": "Not enough peer history.", "match_type": match_type}
+
+    arr = np.array(peer_recent)
+    percentile = round(float(np.mean(arr <= cust_recent) * 100), 1)
+    q25, q50, q75 = [round(float(x), 2) for x in np.percentile(arr, [25, 50, 75])]
+
+    if percentile <= 10:
+        msg = f"Bottom {percentile:.0f}% vs peers — unusually low consumption (theft indicator)."
+    elif percentile <= 25:
+        msg = f"Uses less than {100 - percentile:.0f}% of similar customers in {district}."
+    elif percentile >= 90:
+        msg = f"Top {100 - percentile:.0f}% consumption vs peers — verify meter/classification."
+    else:
+        msg = f"Near median peer usage (percentile {percentile:.0f}) in {district}."
+
+    # Closest peers by consumption profile
+    diffs = [(pid, abs(float(np.mean(st.series_by_id[pid][-14:])) - cust_recent)) for pid in peer_ids[:40]]
+    diffs.sort(key=lambda x: x[1])
+    exemplars = []
+    for pid, _ in diffs[:3]:
+        c = st.customers_by_id[pid]
+        exemplars.append({"id": pid, "name": c["name"], "recent_kwh": round(float(np.mean(st.series_by_id[pid][-14:])), 1)})
+
+    return {
+        "percentile": percentile,
+        "peer_count": len(peer_recent),
+        "match_type": match_type,
+        "segment": segment,
+        "district": district,
+        "customer_kwh": round(cust_recent, 2),
+        "peer_median_kwh": q50,
+        "peer_q25_kwh": q25,
+        "peer_q75_kwh": q75,
+        "message": msg,
+        "exemplars": exemplars,
+    }
+
+
 def district_context(st, customer_id: str) -> dict:
     """Area-level anomaly context for a customer's district."""
     cust = st.customers_by_id[customer_id]

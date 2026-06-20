@@ -269,7 +269,9 @@ class AppState:
                 "scheduled_for": payload.get("scheduled_for"),
                 "notes": payload.get("notes", ""),
                 "outcome": payload.get("outcome"),  # confirmed | cleared | None
-                "photos": payload.get("photos", []),
+                "photos": list(payload.get("photos") or []),
+                "gps_lat": payload.get("gps_lat"),
+                "gps_lon": payload.get("gps_lon"),
                 "created_at": datetime.now(timezone.utc).isoformat(),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }
