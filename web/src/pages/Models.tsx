@@ -14,13 +14,23 @@ export default function Models() {
   const { t } = useI18n()
   const [stats, setStats] = useState<Stats | null>(null)
   const [clusters, setClusters] = useState<Cluster[]>([])
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    api.stats().then(setStats)
-    api.clusters().then(setClusters)
+    Promise.all([
+      api.stats().then(setStats).catch(() => setStats(null)),
+      api.clusters().then(setClusters).catch(() => setClusters([])),
+    ]).finally(() => setReady(true))
   }, [])
 
-  if (!stats) return <Spinner />
+  if (!ready) return <Spinner />
+  if (!stats) {
+    return (
+      <Card>
+        <p className="muted">Backend unreachable — start the API server on port 8000.</p>
+      </Card>
+    )
+  }
   const m = stats.model_metrics
 
   const radar = [

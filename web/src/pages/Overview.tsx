@@ -20,15 +20,25 @@ export default function Overview() {
   const [top, setTop] = useState<CustomerRow[]>([])
   const [regions, setRegions] = useState<Region[]>([])
   const [clusters, setClusters] = useState<Cluster[]>([])
+  const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    api.stats().then(setStats)
-    api.customers('?sort=risk_desc&limit=8').then((r) => setTop(r.items))
-    api.regions().then(setRegions)
-    api.clusters().then(setClusters)
+    Promise.all([
+      api.stats().then(setStats).catch(() => setStats(null)),
+      api.customers('?sort=risk_desc&limit=8').then((r) => setTop(r.items)).catch(() => setTop([])),
+      api.regions().then(setRegions).catch(() => setRegions([])),
+      api.clusters().then(setClusters).catch(() => setClusters([])),
+    ]).finally(() => setReady(true))
   }, [])
 
-  if (!stats) return <Spinner />
+  if (!ready) return <Spinner />
+  if (!stats) {
+    return (
+      <Card>
+        <p className="muted">Backend unreachable — start the API server on port 8000.</p>
+      </Card>
+    )
+  }
 
   const bandData = (['critical', 'high', 'medium', 'low'] as const).map((b) => ({
     name: t(b),
@@ -64,6 +74,11 @@ export default function Overview() {
           label={t('kpi_highrisk')}
           value={String(stats.high_risk_count)}
           color={BAND_COLORS.critical}
+        />
+        <Kpi
+          label={t('kpi_avgrisk')}
+          value={stats.avg_risk.toFixed(1)}
+          color={BAND_COLORS.medium}
         />
         <Kpi
           label={t('kpi_loss')}

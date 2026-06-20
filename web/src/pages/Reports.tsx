@@ -26,7 +26,7 @@ export default function Reports() {
   const [items, setItems] = useState<Report[] | null>(null)
   const [filter, setFilter] = useState<string>('all')
 
-  const load = () => api.reports().then(setItems)
+  const load = () => api.reports().then(setItems).catch(() => setItems([]))
   useEffect(() => {
     load()
   }, [])

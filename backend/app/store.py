@@ -39,6 +39,17 @@ class AppState:
         )
         self.engine = RiskEngine(self.dataset, seed=seed)
 
+        self.data_source = {
+            "mode": "synthetic",
+            "label": "Synthetic smart-meter dataset",
+            "description": (
+                "Deterministic simulated population (Albanian districts). "
+                "Risk scores computed by IsolationForest + GradientBoosting on real series."
+            ),
+            "dataset": "internal_generator",
+            "production_ready": False,
+        }
+
         self.customers_by_id = {c["id"]: c for c in self.dataset.customers}
         self.result_by_id = {r["id"]: r for r in self.engine.results}
         self.series_by_id = {
@@ -140,6 +151,8 @@ class AppState:
         """Two demo accounts so the app can be tried instantly."""
         self._register("Citizen Demo", "citizen@voltguard.al", "demo1234", "citizen")
         self._register("Inspector Demo", "inspector@voltguard.al", "demo1234", "inspector")
+        self._register("Distribution Operator", "operator@voltguard.al", "demo1234", "operator")
+        self._register("Field Team Lead", "field@voltguard.al", "demo1234", "field_team")
 
     def _register(self, name: str, email: str, password: str, role: str) -> dict:
         email = email.strip().lower()
@@ -150,7 +163,7 @@ class AppState:
             "email": email,
             "salt": salt,
             "pw": self._hash(password, salt),
-            "role": role if role in ("citizen", "inspector") else "citizen",
+            "role": role if role in ("citizen", "inspector", "operator", "field_team") else "citizen",
             "customer_id": customer_id,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -210,6 +223,8 @@ class AppState:
 
     # ------------------------------------------------------------------ alerts
     def _build_alerts(self) -> None:
+        from .analysis import build_explanations
+
         with self._lock:
             self.alerts = []
             ranked = sorted(
@@ -220,6 +235,7 @@ class AppState:
                     continue
                 cust = self.customers_by_id[r["id"]]
                 top = r["factors"][0]["label"] if r["factors"] else "Anomalous usage"
+                explanations = build_explanations(self, r["id"])
                 self.alerts.append(
                     {
                         "id": f"ALR-{r['id'][-6:]}",
@@ -232,6 +248,8 @@ class AppState:
                         "risk_score": r["risk_score"],
                         "risk_band": band_for(r["risk_score"]),
                         "primary_factor": top,
+                        "explanations": explanations,
+                        "factors": r["factors"][:5],
                         "status": "open",
                         "created_at": datetime.now(timezone.utc).isoformat(),
                     }
@@ -263,6 +281,13 @@ class AppState:
             insp = next((x for x in self.inspections if x["id"] == insp_id), None)
             if not insp:
                 return None
+            # Normalize extended outcome labels from field apps.
+            outcome = payload.get("outcome")
+            if outcome == "confirmed_fraud":
+                payload = {**payload, "outcome": "confirmed"}
+            elif outcome == "false_positive":
+                payload = {**payload, "outcome": "cleared"}
+
             for k in ("status", "notes", "outcome", "assigned_to", "scheduled_for"):
                 if k in payload and payload[k] is not None:
                     insp[k] = payload[k]
@@ -278,6 +303,20 @@ class AppState:
                 self.result_by_id = {r["id"]: r for r in self.engine.results}
                 self._build_alerts()
             return insp
+
+    def reload_dataset(self, dataset, source_meta: dict) -> None:
+        """Replace dataset and retrain models — used after CSV upload."""
+        with self._lock:
+            self.dataset = dataset
+            self.data_source = source_meta
+            self.engine = RiskEngine(self.dataset, seed=dataset.seed)
+            self.customers_by_id = {c["id"]: c for c in self.dataset.customers}
+            self.result_by_id = {r["id"]: r for r in self.engine.results}
+            self.series_by_id = {
+                c["id"]: self.dataset.consumption[i]
+                for i, c in enumerate(self.dataset.customers)
+            }
+            self._build_alerts()
 
 
 _state: AppState | None = None

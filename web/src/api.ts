@@ -31,6 +31,40 @@ export interface Stats {
     n_theft: number
     generated_for: string
   }
+  data_source: DataSource
+}
+
+export interface DataSource {
+  mode: 'synthetic' | 'uploaded' | string
+  label: string
+  description: string
+  dataset: string
+  production_ready: boolean
+}
+
+export interface ConsumptionAnalysis {
+  customer_id: string
+  analysis: {
+    daily: { date: string; kwh: number }[]
+    monthly: { month: string; kwh: number; avg_daily: number }[]
+    events: { type: string; severity: string; message: string }[]
+    summary: { baseline_avg_kwh: number; recent_avg_kwh: number; change_pct: number; volatility: number }
+  }
+  peer_comparison: { deviation_pct: number; message: string; customer_kwh: number; peer_kwh: number }
+  district_context: { district: string; high_risk_count: number; message: string; flagged_count: number }
+  explanations: string[]
+  risk_score: number
+  risk_band: RiskBand
+}
+
+export interface InspectionQueueItem {
+  customer_id: string
+  customer_name: string
+  district: string
+  risk_score: number
+  risk_band: RiskBand
+  primary_factor: string | null
+  status: string
 }
 
 export interface CustomerRow {
@@ -109,6 +143,8 @@ export interface Alert {
   risk_score: number
   risk_band: RiskBand
   primary_factor: string
+  explanations?: string[]
+  factors?: Factor[]
   status: string
   created_at: string
 }
@@ -172,23 +208,44 @@ export interface RouteResult {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`)
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  return res.json()
+  try {
+    const res = await fetch(`${BASE}${path}`)
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+    return await res.json()
+  } catch (err) {
+    console.warn(`[api] GET ${path}`, err)
+    throw err
+  }
 }
 
 async function send<T>(path: string, method: string, body?: unknown): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json' },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-  return res.json()
+  try {
+    const init: RequestInit = { method }
+    if (body instanceof FormData) {
+      init.body = body
+    } else if (body !== undefined) {
+      init.headers = { 'Content-Type': 'application/json' }
+      init.body = JSON.stringify(body)
+    }
+    const res = await fetch(`${BASE}${path}`, init)
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+    return await res.json()
+  } catch (err) {
+    console.warn(`[api] ${method} ${path}`, err)
+    throw err
+  }
 }
 
 export const api = {
   stats: () => get<Stats>('/api/stats'),
+  dataSource: () => get<DataSource & { customers: number; days: number; meta: Stats['data'] }>('/api/data/source'),
+  uploadCsv: (file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return send<{ status: string; customers_matched: number; days: number }>('/api/data/upload', 'POST', fd)
+  },
+  customerAnalysis: (id: string) => get<ConsumptionAnalysis>(`/api/customers/${id}/analysis`),
+  inspectionQueue: (minRisk = 55) => get<InspectionQueueItem[]>(`/api/inspections/queue?min_risk=${minRisk}`),
   customers: (qs = '') =>
     get<{ total: number; items: CustomerRow[] }>(`/api/customers${qs}`),
   customer: (id: string) => get<CustomerDetail>(`/api/customers/${id}`),

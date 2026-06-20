@@ -13,7 +13,7 @@ export default function RiskMap() {
   const [route, setRoute] = useState<RouteResult | null>(null)
 
   useEffect(() => {
-    api.geo(0).then((g) => setPoints(featuresToPoints(g.features)))
+    api.geo(0).then((g) => setPoints(featuresToPoints(g.features))).catch(() => setPoints([]))
   }, [])
 
   const shown = useMemo(
@@ -27,9 +27,13 @@ export default function RiskMap() {
   )
 
   const optimize = async () => {
-    const r = await api.route('?min_risk=55&limit=8')
-    setRoute(r)
-    setMinRisk(55)
+    try {
+      const r = await api.route('?min_risk=55&limit=8')
+      setRoute(r)
+      setMinRisk(55)
+    } catch {
+      /* backend offline */
+    }
   }
 
   if (!points) return <Spinner />

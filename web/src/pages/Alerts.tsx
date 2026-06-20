@@ -9,10 +9,11 @@ export default function Alerts() {
   const nav = useNavigate()
   const [alerts, setAlerts] = useState<Alert[] | null>(null)
   const [band, setBand] = useState('')
+  const [expanded, setExpanded] = useState<string | null>(null)
 
   useEffect(() => {
     setAlerts(null)
-    api.alerts(band ? `?band=${band}` : '').then(setAlerts)
+    api.alerts(band ? `?band=${band}` : '').then(setAlerts).catch(() => setAlerts([]))
   }, [band])
 
   return (
@@ -47,27 +48,70 @@ export default function Alerts() {
                 <th>{t('nav_customers')}</th>
                 <th>{t('district')}</th>
                 <th>{t('why_flagged')}</th>
+                <th>{t('alert_explanations')}</th>
                 <th></th>
                 <th style={{ width: 140 }}>{t('risk_score')}</th>
               </tr>
             </thead>
             <tbody>
-              {alerts.map((a) => (
-                <tr key={a.id} onClick={() => nav(`/customers/${a.customer_id}`)}>
-                  <td>
-                    <b>{a.id}</b>
-                  </td>
-                  <td>{a.customer_name}</td>
-                  <td>{a.district}</td>
-                  <td className="muted">{a.primary_factor}</td>
-                  <td>
-                    <RiskBadge band={a.risk_band} />
-                  </td>
-                  <td>
-                    <RiskMeter score={a.risk_score} />
-                  </td>
-                </tr>
-              ))}
+              {alerts.map((a) => {
+                const expl = a.explanations?.length ? a.explanations : null
+                const open = expanded === a.id
+                return (
+                  <tr key={a.id} onClick={() => nav(`/customers/${a.customer_id}`)}>
+                    <td>
+                      <b>{a.id}</b>
+                    </td>
+                    <td>{a.customer_name}</td>
+                    <td>{a.district}</td>
+                    <td className="muted">{a.primary_factor}</td>
+                    <td
+                      onClick={(e) => {
+                        if (expl) {
+                          e.stopPropagation()
+                          setExpanded(open ? null : a.id)
+                        }
+                      }}
+                    >
+                      {expl ? (
+                        <>
+                          <span className="muted" style={{ fontSize: 12 }}>
+                            {expl[0]}
+                          </span>
+                          {expl.length > 1 && (
+                            <button
+                              type="button"
+                              className="btn ghost"
+                              style={{ fontSize: 11, padding: '2px 6px', marginLeft: 6 }}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                setExpanded(open ? null : a.id)
+                              }}
+                            >
+                              {open ? '−' : `+${expl.length - 1}`}
+                            </button>
+                          )}
+                          {open && expl.length > 1 && (
+                            <ul className="explanation-list" style={{ marginTop: 6 }}>
+                              {expl.slice(1).map((line, i) => (
+                                <li key={i}>{line}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                    <td>
+                      <RiskBadge band={a.risk_band} />
+                    </td>
+                    <td>
+                      <RiskMeter score={a.risk_score} />
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         )}

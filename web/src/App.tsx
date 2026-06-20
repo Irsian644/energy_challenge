@@ -8,6 +8,8 @@ import Alerts from './pages/Alerts'
 import Inspections from './pages/Inspections'
 import Reports from './pages/Reports'
 import Neighborhoods from './pages/Neighborhoods'
+import DataManagement from './pages/DataManagement'
+import DataSourceBanner from './DataSourceBanner'
 import Models from './pages/Models'
 
 const NAV = [
@@ -18,6 +20,7 @@ const NAV = [
   { to: '/alerts', key: 'nav_alerts', icon: '⚠' },
   { to: '/reports', key: 'nav_reports', icon: '✉' },
   { to: '/inspections', key: 'nav_inspections', icon: '✓' },
+  { to: '/data', key: 'nav_data', icon: '⬢' },
   { to: '/models', key: 'nav_models', icon: '⚙' },
 ] as const
 
@@ -68,6 +71,7 @@ export default function App() {
     <div className="app">
       <Sidebar />
       <main className="main">
+        <DataSourceBanner />
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/map" element={<RiskMap />} />
@@ -77,6 +81,7 @@ export default function App() {
           <Route path="/alerts" element={<Alerts />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/inspections" element={<Inspections />} />
+          <Route path="/data" element={<DataManagement />} />
           <Route path="/models" element={<Models />} />
         </Routes>
       </main>

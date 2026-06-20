@@ -2,6 +2,8 @@
 @tailwind components;
 @tailwind utilities;
 
+@import 'leaflet/dist/leaflet.css';
+
 :root {
   --font-inter: 'Inter', system-ui, sans-serif;
 }
@@ -37,13 +39,32 @@ body {
 
 @layer components {
   .card {
-    @apply rounded-4xl bg-surface shadow-card;
+    @apply rounded-4xl bg-surface shadow-card transition-shadow duration-200;
+  }
+  .glass-panel {
+    @apply rounded-4xl border border-white/60 bg-white/75 shadow-card backdrop-blur-xl;
+  }
+  .glass-card {
+    @apply rounded-4xl border border-white/50 bg-white/80 shadow-card backdrop-blur-2xl;
   }
   .pill {
     @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold;
   }
   .icon-chip {
     @apply flex h-11 w-11 items-center justify-center rounded-2xl;
+  }
+  .map-shell .leaflet-container {
+    font-family: var(--font-inter), system-ui, sans-serif;
+    background: #e8f1ec;
+  }
+  .map-shell .leaflet-popup-content-wrapper {
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+  }
+  .map-shell .leaflet-control-zoom a {
+    border-radius: 12px !important;
+    border: none !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
   }
 }
 

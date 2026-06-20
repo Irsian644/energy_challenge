@@ -1,9 +1,15 @@
 'use client'
 
 import { motion } from 'framer-motion'
-import { network } from '@/lib/data'
+import type { NetworkHotspot } from '@/lib/api'
 
-export function NetworkGraph({ height = 320 }: { height?: number }) {
+export function NetworkGraph({
+  height = 320,
+  network,
+}: {
+  height?: number
+  network: NetworkHotspot
+}) {
   const cx = 50
   const cy = 48
   const px = (x: number) => 8 + x * 84
@@ -22,7 +28,6 @@ export function NetworkGraph({ height = 320 }: { height?: number }) {
           </radialGradient>
         </defs>
 
-        {/* edges */}
         {network.nodes.map((n, i) => (
           <motion.line
             key={`edge-${n.id}`}
@@ -39,7 +44,6 @@ export function NetworkGraph({ height = 320 }: { height?: number }) {
           />
         ))}
 
-        {/* animated pulses along suspicious edges */}
         {network.nodes
           .filter((n) => n.suspicious)
           .map((n, i) => (
@@ -56,10 +60,16 @@ export function NetworkGraph({ height = 320 }: { height?: number }) {
         <circle cx={cx} cy={cy} r="18" fill="url(#hub-glow)" />
       </svg>
 
-      {/* HTML nodes */}
-      <Node label={network.transformer.label} sub="T-14" x={cx} y={cy} center />
+      <Node label={network.transformer.label} sub="Transformer" x={cx} y={cy} center />
       {network.nodes.map((n) => (
-        <Node key={n.id} label={n.label} sub={`${n.risk}%`} x={px(n.x)} y={py(n.y)} suspicious={n.suspicious} />
+        <Node
+          key={n.id}
+          label={n.label}
+          sub={`${n.risk}%`}
+          x={px(n.x)}
+          y={py(n.y)}
+          suspicious={n.suspicious}
+        />
       ))}
     </div>
   )

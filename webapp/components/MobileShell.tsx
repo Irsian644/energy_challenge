@@ -63,8 +63,48 @@ export function MobileShell({ children }: { children: ReactNode }) {
     .toUpperCase()
 
   return (
-    <div className="env-bg min-h-screen w-full md:py-6">
-      <div className="env-bg-soft relative mx-auto flex min-h-screen w-full max-w-[468px] flex-col overflow-hidden md:min-h-[900px] md:rounded-[44px] md:shadow-float md:ring-1 md:ring-black/5">
+    <div className="env-bg min-h-screen w-full md:py-6 lg:px-8">
+      <div className="env-bg-soft relative mx-auto flex min-h-screen w-full max-w-[468px] flex-col overflow-hidden md:min-h-[900px] md:rounded-[44px] md:shadow-float md:ring-1 md:ring-black/5 lg:max-w-6xl lg:flex-row lg:rounded-[40px]">
+        {/* Desktop sidebar */}
+        <aside className="hidden w-[240px] shrink-0 flex-col border-r border-white/50 p-6 lg:flex">
+          <Link href="/" className="mb-8 flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-brand to-brand-400 text-white shadow-glow">
+              <Zap className="h-5 w-5" fill="currentColor" />
+            </span>
+            <div>
+              <p className="text-[16px] font-800 text-ink">VoltGuard</p>
+              <p className="text-[11px] font-600 text-ink-soft">Energy Intelligence</p>
+            </div>
+          </Link>
+          <nav className="flex flex-1 flex-col gap-1.5">
+            {NAV.map((item) => {
+              const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
+              const Icon = item.icon
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className={cn(
+                    'flex items-center gap-3 rounded-2xl px-3.5 py-3 text-[14px] font-700 transition',
+                    active ? 'bg-brand/10 text-brand shadow-soft' : 'text-ink-soft hover:bg-white/60 hover:text-ink',
+                  )}
+                >
+                  <Icon className="h-[18px] w-[18px]" />
+                  {item.label}
+                </Link>
+              )
+            })}
+          </nav>
+          <button
+            type="button"
+            onClick={logout}
+            className="mt-4 flex items-center gap-2 rounded-2xl px-3.5 py-3 text-[13px] font-700 text-danger transition hover:bg-danger/5"
+          >
+            <LogOut className="h-4 w-4" /> Log out
+          </button>
+        </aside>
+
+        <div className="flex min-h-0 flex-1 flex-col">
         {/* Top bar */}
         <header className="flex items-center justify-between px-6 pb-2 pt-6">
           <Link href="/" className="flex items-center gap-2.5">
@@ -149,8 +189,8 @@ export function MobileShell({ children }: { children: ReactNode }) {
           </AnimatePresence>
         </main>
 
-        {/* Bottom navigation */}
-        <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-5 pb-5">
+        {/* Bottom navigation — mobile/tablet only */}
+        <nav className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-5 pb-5 lg:hidden">
           <div className="pointer-events-auto mx-auto flex items-center justify-between rounded-[26px] border border-white/60 bg-white/80 px-2.5 py-2.5 shadow-card backdrop-blur-xl">
             {NAV.map((item) => {
               const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href)
@@ -187,6 +227,7 @@ export function MobileShell({ children }: { children: ReactNode }) {
             })}
           </div>
         </nav>
+        </div>
       </div>
     </div>
   )

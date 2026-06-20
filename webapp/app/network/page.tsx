@@ -1,11 +1,28 @@
 'use client'
 
 import { Sparkles, Zap } from 'lucide-react'
+import { ErrorState, LoadingState } from '@/components/AsyncState'
 import { Card, Reveal, SectionHeader } from '@/components/primitives'
 import { NetworkGraph } from '@/components/NetworkGraph'
-import { network } from '@/lib/data'
+import { api } from '@/lib/api'
+import { useAsyncData } from '@/lib/hooks'
 
 export default function NetworkPage() {
+  const netQ = useAsyncData(() => api.networkHotspot(), [])
+
+  if (netQ.loading) {
+    return <LoadingState label="Loading network topology…" className="min-h-[60vh]" />
+  }
+  if (netQ.error || !netQ.data) {
+    return (
+      <ErrorState
+        message={netQ.error?.message ?? 'Data source unavailable'}
+        onRetry={netQ.reload}
+      />
+    )
+  }
+
+  const network = netQ.data
   const suspicious = network.nodes.filter((n) => n.suspicious)
 
   return (
@@ -13,7 +30,7 @@ export default function NetworkPage() {
       <Reveal>
         <h1 className="px-1 text-[22px] font-800 tracking-tight text-ink">AI network analysis</h1>
         <p className="mt-1 px-1 text-[12.5px] font-500 text-ink-soft">
-          Topology-aware fraud detection across the grid.
+          Topology-aware fraud detection — live transformer cluster from meter registry.
         </p>
       </Reveal>
 
@@ -25,11 +42,10 @@ export default function NetworkPage() {
             </span>
             <span className="pill bg-danger/10 text-danger">{suspicious.length} suspicious</span>
           </div>
-          <NetworkGraph height={340} />
+          <NetworkGraph height={340} network={network} />
         </Card>
       </Reveal>
 
-      {/* AI insight */}
       <Reveal delay={0.05}>
         <div className="relative overflow-hidden rounded-4xl bg-gradient-to-br from-brand-600 to-brand-400 p-5 text-white shadow-glow">
           <div className="absolute -right-8 -top-10 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
@@ -39,16 +55,12 @@ export default function NetworkPage() {
             </span>
             <div>
               <p className="text-[11px] font-700 uppercase tracking-wider text-white/80">AI insight</p>
-              <p className="mt-1 text-[14px] font-600 leading-snug">
-                Multiple customers connected to the same transformer show similar anomalous behaviour —
-                indicating a likely coordinated illegal connection.
-              </p>
+              <p className="mt-1 text-[14px] font-600 leading-snug">{network.insight}</p>
             </div>
           </div>
         </div>
       </Reveal>
 
-      {/* Suspicious nodes */}
       <div>
         <SectionHeader title="Flagged nodes" />
         <div className="space-y-2.5">
@@ -61,12 +73,12 @@ export default function NetworkPage() {
                       n.suspicious ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success'
                     }`}
                   >
-                    {n.label.split(' ')[1]}
+                    {n.label.slice(0, 2).toUpperCase()}
                   </span>
                   <div>
-                    <p className="text-[14px] font-700 text-ink">{n.label}</p>
+                    <p className="text-[14px] font-700 text-ink">{n.name}</p>
                     <p className="text-[11.5px] font-500 text-ink-soft">
-                      {n.suspicious ? 'Anomalous behaviour' : 'Normal usage'}
+                      {n.suspicious ? 'High-risk consumption pattern' : 'Within normal band'}
                     </p>
                   </div>
                 </div>

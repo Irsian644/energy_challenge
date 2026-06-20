@@ -4,10 +4,12 @@ from __future__ import annotations
 from collections import defaultdict
 
 import numpy as np
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import citizen as cz
+from .analysis import analyze_series, build_explanations, district_context, peer_comparison
+from .data_loader import dataset_from_upload
 from .schemas import (
     AssistantIn,
     FeedbackIn,
@@ -73,6 +75,7 @@ def stats() -> dict:
         ),
         "model_metrics": st.engine.metrics,
         "data": st.dataset.meta,
+        "data_source": st.data_source,
     }
 
 
@@ -180,7 +183,115 @@ def customer_detail(customer_id: str) -> dict:
         "timeseries": timeseries,
         "peer_benchmark": peer_series,
         "inspections": related_inspections,
+        "explanations": build_explanations(st, customer_id),
     }
+
+
+@app.get("/api/customers/{customer_id}/analysis")
+def customer_analysis(customer_id: str) -> dict:
+    """Historical consumption analysis: trends, spikes, peer & area context."""
+    st = get_state()
+    cust = st.customers_by_id.get(customer_id)
+    result = st.result_by_id.get(customer_id)
+    if not cust or not result:
+        raise HTTPException(404, "Customer not found")
+
+    series = st.series_by_id[customer_id]
+    dates = st.dataset.dates
+    analysis = analyze_series(series, dates)
+
+    cluster = result["cluster"]
+    peer_idx = [i for i, r in enumerate(st.engine.results) if r["cluster"] == cluster]
+    peer_matrix = np.vstack([st.dataset.consumption[i] for i in peer_idx])
+    peer_mean = peer_matrix.mean(axis=0)
+    peer = peer_comparison(series, peer_mean)
+    area = district_context(st, customer_id)
+
+    return {
+        "customer_id": customer_id,
+        "analysis": analysis,
+        "peer_comparison": peer,
+        "district_context": area,
+        "explanations": build_explanations(st, customer_id),
+        "risk_score": result["risk_score"],
+        "risk_band": band_for(result["risk_score"]),
+    }
+
+
+@app.get("/api/data/source")
+def data_source() -> dict:
+    """Transparency endpoint — where dashboard data comes from."""
+    st = get_state()
+    return {
+        **st.data_source,
+        "customers": len(st.engine.results),
+        "days": len(st.dataset.dates),
+        "meta": st.dataset.meta,
+    }
+
+
+@app.post("/api/data/upload")
+async def upload_consumption(file: UploadFile = File(...)) -> dict:
+    """
+    Upload CSV (customer_id, date, kwh) to merge real consumption into the pipeline.
+    Retrains anomaly models on the merged dataset.
+    """
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(400, "Upload a .csv file with columns: customer_id, date, kwh")
+
+    raw = (await file.read()).decode("utf-8", errors="replace")
+    try:
+        dataset = dataset_from_upload(raw)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+
+    st = get_state()
+    st.reload_dataset(
+        dataset,
+        {
+            "mode": "uploaded",
+            "label": "Uploaded consumption CSV (merged with customer registry)",
+            "description": f"Merged {dataset.meta.get('upload_customers_matched', 0)} customers from CSV. Models retrained.",
+            "dataset": file.filename,
+            "production_ready": True,
+        },
+    )
+    return {
+        "status": "ok",
+        "customers_matched": dataset.meta.get("upload_customers_matched", 0),
+        "days": len(dataset.dates),
+        "data_source": st.data_source,
+    }
+
+
+@app.get("/api/inspections/queue")
+def inspection_queue(min_risk: float = Query(55.0), limit: int = Query(20, le=50)) -> list[dict]:
+    """High-risk customers pending field inspection (no completed inspection yet)."""
+    st = get_state()
+    inspected_ids = {
+        i["customer_id"]
+        for i in st.inspections
+        if i.get("outcome") in ("confirmed", "cleared") or i.get("status") == "completed"
+    }
+    queue = []
+    for r in sorted(st.engine.results, key=lambda x: x["risk_score"], reverse=True):
+        if r["risk_score"] < min_risk or r["id"] in inspected_ids:
+            continue
+        cust = st.customers_by_id[r["id"]]
+        queue.append(
+            {
+                "customer_id": r["id"],
+                "customer_name": cust["name"],
+                "district": cust["district"],
+                "risk_score": r["risk_score"],
+                "risk_band": band_for(r["risk_score"]),
+                "primary_factor": r["factors"][0]["label"] if r["factors"] else None,
+                "status": "pending",
+            }
+        )
+        if len(queue) >= limit:
+            break
+    return queue
 
 
 @app.get("/api/geo")
@@ -248,6 +359,60 @@ def regions() -> list[dict]:
 @app.get("/api/clusters")
 def clusters() -> list[dict]:
     return get_state().engine.cluster_profiles
+
+
+@app.get("/api/network/hotspot")
+def network_hotspot(limit: int = Query(8, le=12)) -> dict:
+    """Transformer with the highest combined customer risk — real topology from meter registry."""
+    st = get_state()
+    by_tr: dict[str, list[dict]] = defaultdict(list)
+    for r in st.engine.results:
+        cust = st.customers_by_id[r["id"]]
+        by_tr[cust["transformer_id"]].append(
+            {
+                "id": r["id"],
+                "name": cust["name"],
+                "segment": cust["segment"],
+                "risk_score": r["risk_score"],
+                "risk_band": band_for(r["risk_score"]),
+                "suspicious": r["risk_score"] >= 55,
+            }
+        )
+
+    if not by_tr:
+        raise HTTPException(503, "No network data available")
+
+    tr_id = max(by_tr.keys(), key=lambda tid: sum(n["risk_score"] for n in by_tr[tid]))
+    nodes_raw = sorted(by_tr[tr_id], key=lambda n: n["risk_score"], reverse=True)[:limit]
+    n_nodes = len(nodes_raw)
+    nodes = []
+    for i, n in enumerate(nodes_raw):
+        angle = (2 * np.pi * i / max(n_nodes, 1)) - np.pi / 2
+        nodes.append(
+            {
+                **n,
+                "label": n["name"].split()[0] if n["name"] else n["id"],
+                "risk": round(n["risk_score"]),
+                "x": round(0.5 + 0.38 * np.cos(angle), 3),
+                "y": round(0.5 + 0.38 * np.sin(angle), 3),
+            }
+        )
+
+    suspicious = sum(1 for n in nodes if n["suspicious"])
+    return {
+        "transformer": {
+            "id": tr_id,
+            "label": tr_id,
+            "customers": len(by_tr[tr_id]),
+            "suspicious_count": suspicious,
+        },
+        "nodes": nodes,
+        "insight": (
+            f"{suspicious} of {len(nodes)} monitored customers on {tr_id} exceed the high-risk threshold."
+            if suspicious
+            else f"All {len(nodes)} sampled customers on {tr_id} are within normal risk bands."
+        ),
+    }
 
 
 @app.get("/api/alerts")

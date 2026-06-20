@@ -31,6 +31,9 @@ export default function Customers() {
       api.customers(`?${params.toString()}`).then((r) => {
         setRows(r.items)
         setTotal(r.total)
+      }).catch(() => {
+        setRows([])
+        setTotal(0)
       })
     }, 150)
     return () => clearTimeout(handle)

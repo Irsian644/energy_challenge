@@ -13,9 +13,15 @@ class InspectionCreate(BaseModel):
 
 
 class InspectionUpdate(BaseModel):
-    status: str | None = None
+    status: str | None = Field(
+        default=None,
+        description="pending | assigned | scheduled | in_progress | inspected | completed",
+    )
     notes: str | None = None
-    outcome: str | None = Field(default=None, description="confirmed | cleared")
+    outcome: str | None = Field(
+        default=None,
+        description="confirmed | cleared | confirmed_fraud | false_positive",
+    )
     assigned_to: str | None = None
     scheduled_for: str | None = None
     photos: list[str] | None = None

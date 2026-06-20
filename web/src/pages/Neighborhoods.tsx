@@ -23,7 +23,7 @@ export default function Neighborhoods() {
   const [items, setItems] = useState<Neighborhood[] | null>(null)
 
   useEffect(() => {
-    api.neighborhoods().then(setItems)
+    api.neighborhoods().then(setItems).catch(() => setItems([]))
   }, [])
 
   return (

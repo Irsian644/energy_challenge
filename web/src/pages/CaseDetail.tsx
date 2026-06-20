@@ -3,6 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom'
 import {
   Area,
   AreaChart,
+  Bar,
+  BarChart,
   CartesianGrid,
   Legend,
   Line,
@@ -11,20 +13,29 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { api, BAND_COLORS, type CustomerDetail } from '../api'
+import { api, BAND_COLORS, type ConsumptionAnalysis, type CustomerDetail } from '../api'
 import { Card, FactorBars, RiskBadge, Spinner } from '../components'
 import { useI18n } from '../i18n'
+
+function eventClass(type: string) {
+  if (type.includes('spike') || type.includes('high')) return 'spike'
+  if (type.includes('drop') || type.includes('low')) return 'drop'
+  return 'volatility'
+}
 
 export default function CaseDetail() {
   const { id } = useParams()
   const nav = useNavigate()
   const { t } = useI18n()
   const [c, setC] = useState<CustomerDetail | null>(null)
+  const [analysis, setAnalysis] = useState<ConsumptionAnalysis | null>(null)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
 
   const load = () => {
-    if (id) api.customer(id).then(setC)
+    if (!id) return
+    api.customer(id).then(setC).catch(() => setC(null))
+    api.customerAnalysis(id).then(setAnalysis).catch(() => setAnalysis(null))
   }
   useEffect(load, [id])
 
@@ -43,7 +54,7 @@ export default function CaseDetail() {
       const insp = await api.createInspection({
         customer_id: c.id,
         assigned_to: 'Field team A',
-        status: 'completed',
+        status: 'inspected',
       })
       await api.updateInspection(insp.id, { outcome })
       setMsg(
@@ -62,13 +73,19 @@ export default function CaseDetail() {
     await api.createInspection({
       customer_id: c.id,
       assigned_to: 'Field team A',
-      status: 'scheduled',
+      status: 'assigned',
       scheduled_for: new Date(Date.now() + 86400000).toISOString().slice(0, 10),
     })
     setMsg('✓ Inspection scheduled.')
     setBusy(false)
     load()
   }
+
+  const explanations = analysis?.explanations?.length
+    ? analysis.explanations
+    : c.primary_factor
+      ? [c.primary_factor]
+      : []
 
   return (
     <>
@@ -89,6 +106,18 @@ export default function CaseDetail() {
           <RiskBadge band={c.risk_band} />
         </div>
       </div>
+
+      {explanations.length > 0 && (
+        <div style={{ marginBottom: 18 }}>
+          <Card title={t('alert_explanations')} hint={t('why_flagged')}>
+            <ul className="explanation-list">
+              {explanations.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </Card>
+        </div>
+      )}
 
       <div className="grid cols-2">
         <Card title={t('consumption')} hint={`vs. ${t('peer_benchmark')}`}>
@@ -152,6 +181,66 @@ export default function CaseDetail() {
           </div>
         </Card>
       </div>
+
+      {analysis && (
+        <div className="grid cols-2" style={{ marginTop: 18 }}>
+          <Card title={t('monthly_trend')} hint={t('historical_analysis')}>
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={analysis.analysis.monthly}>
+                <CartesianGrid stroke="#243049" strokeDasharray="3 3" vertical={false} />
+                <XAxis dataKey="month" tick={{ fill: '#5d6b88', fontSize: 10 }} />
+                <YAxis tick={{ fill: '#5d6b88', fontSize: 10 }} />
+                <RTooltip
+                  contentStyle={{
+                    background: '#141b2b',
+                    border: '1px solid #243049',
+                    borderRadius: 10,
+                  }}
+                />
+                <Bar dataKey="kwh" fill="#4f8cff" radius={[6, 6, 0, 0]} name="kWh" />
+              </BarChart>
+            </ResponsiveContainer>
+            <div className="stat-line" style={{ marginTop: 8 }}>
+              <span className="muted">Baseline avg</span>
+              <b>{analysis.analysis.summary.baseline_avg_kwh.toFixed(1)} kWh/day</b>
+            </div>
+            <div className="stat-line">
+              <span className="muted">Recent avg</span>
+              <b>{analysis.analysis.summary.recent_avg_kwh.toFixed(1)} kWh/day</b>
+            </div>
+            <div className="stat-line">
+              <span className="muted">Change</span>
+              <b style={{ color: analysis.analysis.summary.change_pct < -15 ? '#ff3b6b' : undefined }}>
+                {analysis.analysis.summary.change_pct > 0 ? '+' : ''}
+                {analysis.analysis.summary.change_pct.toFixed(1)}%
+              </b>
+            </div>
+          </Card>
+
+          <Card title={t('detected_events')} hint={t('peer_area')}>
+            {analysis.analysis.events.length === 0 ? (
+              <p className="muted" style={{ fontSize: 13 }}>No significant spikes or drops detected.</p>
+            ) : (
+              analysis.analysis.events.map((ev, i) => (
+                <div className="stat-line" key={i} style={{ alignItems: 'flex-start' }}>
+                  <span className={`event-chip ${eventClass(ev.type)}`}>{ev.type}</span>
+                  <span style={{ fontSize: 13, flex: 1, textAlign: 'right' }}>{ev.message}</span>
+                </div>
+              ))
+            )}
+            <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border)' }}>
+              <div className="stat-line">
+                <span className="muted">Peer comparison</span>
+                <b>{analysis.peer_comparison.message}</b>
+              </div>
+              <div className="stat-line">
+                <span className="muted">Area context</span>
+                <b>{analysis.district_context.message}</b>
+              </div>
+            </div>
+          </Card>
+        </div>
+      )}
 
       <div className="grid cols-2" style={{ marginTop: 18 }}>
         <Card title={t('nav_customers')}>
