@@ -1,20 +1,24 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "VoltGuard",
+    "slug": "voltguard-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
+    "scheme": "voltguard",
     "extra": {
-      "apiUrl": "http://localhost:8000"
+      "apiUrl": ""
     },
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
         "NSCameraUsageDescription": "VoltGuard needs camera access to capture inspection evidence on-site.",
         "NSPhotoLibraryUsageDescription": "VoltGuard needs photo library access to attach inspection evidence.",
-        "NSLocationWhenInUseUsageDescription": "VoltGuard stamps GPS coordinates on field inspections for audit trail."
+        "NSMicrophoneUsageDescription": "VoltGuard uses the microphone when recording video evidence.",
+        "NSLocationWhenInUseUsageDescription": "VoltGuard stamps GPS coordinates on field inspections for audit trail.",
+        "NSLocalNetworkUsageDescription": "VoltGuard connects to your development server on the local network while testing with Expo Go.",
+        "NSBonjourServices": ["_expo._tcp", "_exp._tcp"]
       }
     },
     "android": {
@@ -22,7 +26,11 @@
         "CAMERA",
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "READ_MEDIA_VIDEO",
+        "RECORD_AUDIO",
+        "ACCESS_NETWORK_STATE",
+        "INTERNET"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
@@ -48,6 +56,14 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow VoltGuard to stamp GPS on inspections."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/android-icon-monochrome.png",
+          "color": "#0E8C7F",
+          "defaultChannel": "voltguard-alerts"
         }
       ]
     ]

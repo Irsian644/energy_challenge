@@ -95,8 +95,30 @@ export async function loadInspectorPrefetch(): Promise<InspectorPrefetch> {
 }
 
 export function applyApiBaseFromBoot(saved: string | null, defaultBase: string): string {
-  return saved?.trim().replace(/\/+$/, '') || defaultBase
+  const s = saved?.trim().replace(/\/+$/, '') || ''
+  const d = defaultBase.trim().replace(/\/+$/, '') || 'http://localhost:8000'
+  const savedIsLocal = !s || s.includes('localhost') || s.includes('127.0.0.1')
+  const defaultIsLan = d && !d.includes('localhost') && !d.includes('127.0.0.1')
+
+  if (savedIsLocal && defaultIsLan) return d
+
+  const currentLan = d.match(/^http:\/\/(\d+\.\d+\.\d+\.\d+):/)?.[1]
+  const savedLan = s.match(/^http:\/\/(\d+\.\d+\.\d+\.\d+):/)?.[1]
+  if (currentLan && savedLan && currentLan !== savedLan) return d
+
+  return s || d
 }
 
-/** Started at import time so storage reads overlap with JS bundle parse. */
-export const bootPromise = loadBootState()
+const BOOT_FALLBACK: BootState = {
+  apiBase: null,
+  role: null,
+  session: null,
+  onboardingDone: true,
+  themeMode: 'system',
+}
+
+/** Never block first paint — cap AsyncStorage read at 2s. */
+export const bootPromise: Promise<BootState> = Promise.race([
+  loadBootState(),
+  new Promise<BootState>((resolve) => setTimeout(() => resolve(BOOT_FALLBACK), 2000)),
+])

@@ -28,6 +28,7 @@ import {
   type OpsAlert,
 } from './operatorData'
 import OperatorTheftPanel from './OperatorTheftPanel'
+import OperatorHeroPanel from './OperatorHeroPanel'
 import * as H from './haptics'
 import { timeGreeting } from './humanize'
 import { useThemeSafe } from './ThemeContext'
@@ -138,7 +139,7 @@ export default function OperatorMain({
             onRefresh={onRefresh}
           />
         ) : tab === 'grid' ? (
-          <GridTab t={t} feeders={SEED_FEEDERS} refreshing={refreshing} onRefresh={onRefresh} />
+          <GridTab t={t} lang={lang} feeders={SEED_FEEDERS} refreshing={refreshing} onRefresh={onRefresh} />
         ) : tab === 'outages' ? (
           <OutagesTab
             t={t}
@@ -190,33 +191,45 @@ function HomeTab({
       contentContainerStyle={{ paddingBottom: 110 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
     >
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <LinearGradient colors={gradients.blue} style={styles.logo}>
-            <Icon name="layers" size={20} color="#fff" />
-          </LinearGradient>
-          <Text style={styles.hello}>{timeGreeting(lang)}, {session.name.split(' ')[0]}</Text>
-          <Text style={styles.headerSub}>{t('role_operator')}</Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 8 }}>
-          <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
-          <View style={styles.langToggle}>
-            {(['en', 'sq'] as Lang[]).map((l) => (
-              <TouchableOpacity key={l} onPress={() => setLang(l)} style={[styles.langBtn, lang === l && styles.langBtnActive]}>
-                <Text style={{ color: lang === l ? '#fff' : colors.muted, fontSize: 11, fontWeight: '800' }}>{l.toUpperCase()}</Text>
-              </TouchableOpacity>
-            ))}
+      <View style={styles.hero}>
+        <OperatorHeroPanel
+          availability={net.availability}
+          activeOutages={net.activeOutages}
+          customersAffected={net.customersAffected}
+          feederCount={SEED_FEEDERS.length}
+          lang={lang}
+          height={252}
+        />
+        <View style={styles.heroTopBackdrop} pointerEvents="none" />
+        <View style={styles.heroTop} pointerEvents="box-none">
+          <View style={styles.heroBrandCol}>
+            <View style={styles.heroBrandRow}>
+              <LinearGradient colors={gradients.blue} style={styles.logo}>
+                <Icon name="layers" size={20} color="#fff" />
+              </LinearGradient>
+              <View style={styles.heroBrandText}>
+                <Text style={styles.brand}>VoltGuard</Text>
+                <Text style={styles.brandSub} numberOfLines={1}>{t('role_operator')}</Text>
+              </View>
+            </View>
+            <View style={styles.langToggleHero}>
+              {(['en', 'sq'] as Lang[]).map((l) => (
+                <TouchableOpacity key={l} onPress={() => setLang(l)} style={[styles.langBtn, lang === l && styles.langBtnActive]}>
+                  <Text style={{ color: lang === l ? '#fff' : 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '800' }}>{l.toUpperCase()}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity onPress={onSwitchRole} style={styles.gearBtn}><Icon name="repeat" size={16} color={colors.text} /></TouchableOpacity>
-            <TouchableOpacity onPress={() => { H.warn(); onLogout() }} style={styles.gearBtn}><Icon name="log-out" size={16} color={colors.text} /></TouchableOpacity>
+          <View style={styles.heroActions}>
+            <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
+            <TouchableOpacity onPress={onSwitchRole} style={styles.gearBtnHero}><Icon name="repeat" size={16} color="#fff" /></TouchableOpacity>
+            <TouchableOpacity onPress={() => { H.warn(); onLogout() }} style={styles.gearBtnHero}><Icon name="log-out" size={16} color="#fff" /></TouchableOpacity>
           </View>
         </View>
       </View>
 
-      <FadeSlide delay={30} style={{ paddingHorizontal: 16 }}>
+      <FadeSlide delay={30} style={{ paddingHorizontal: 16, marginTop: 12 }}>
         <GlassCard glow={colors.accent} glass>
-          <Text style={styles.cardTitle}>{t('op_network_status')}</Text>
           <StatStrip
             items={[
               { label: t('op_availability'), value: `${net.availability}%`, color: colors.low },
@@ -224,12 +237,17 @@ function HomeTab({
               { label: t('op_affected'), value: net.customersAffected, color: colors.critical },
             ]}
           />
-          <View style={{ marginTop: 14, gap: 8 }}>
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={{ color: colors.muted, fontSize: 12 }}>{t('op_maintenance_today')}</Text>
-              <Text style={{ color: colors.text, fontWeight: '800' }}>{net.maintenanceToday}</Text>
-            </View>
+          <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600', marginTop: 14 }}>
+            {timeGreeting(lang)}, {session.name.split(' ')[0]}
+          </Text>
+          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, marginTop: 6 }}>
+            {lang === 'sq'
+              ? `${net.activeOutages} ndërprerje aktive · ${net.customersAffected.toLocaleString()} klientë të prekur · ${net.maintenanceToday} mirëmbajtje sot.`
+              : `${net.activeOutages} active outages · ${net.customersAffected.toLocaleString()} customers affected · ${net.maintenanceToday} maintenance jobs today.`}
+          </Text>
+          <View style={{ marginTop: 12 }}>
             <AnimatedBar value={net.availability / 100} color={colors.accent} />
+            <Text style={{ color: colors.muted, fontSize: 11, marginTop: 6 }}>{t('op_availability')}: {net.availability}%</Text>
           </View>
         </GlassCard>
       </FadeSlide>
@@ -268,7 +286,8 @@ function HomeTab({
   )
 }
 
-function GridTab({ t, feeders, refreshing, onRefresh }: { t: (k: Key) => string; feeders: Feeder[]; refreshing: boolean; onRefresh: () => void }) {
+function GridTab({ t, lang, feeders, refreshing, onRefresh }: { t: (k: Key) => string; lang: Lang; feeders: Feeder[]; refreshing: boolean; onRefresh: () => void }) {
+  const warningCount = feeders.filter((f) => f.status !== 'normal').length
   return (
     <ScrollView
       showsVerticalScrollIndicator={false}
@@ -276,6 +295,17 @@ function GridTab({ t, feeders, refreshing, onRefresh }: { t: (k: Key) => string;
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.accent} />}
     >
       <ScreenHeader title={t('op_grid')} subtitle={`${feeders.length} ${t('op_feeders')}`} />
+      <GlassCard pad={0} glow={colors.accent} style={{ overflow: 'hidden', height: 148 }}>
+        <OperatorHeroPanel
+          availability={SEED_NETWORK.availability}
+          activeOutages={warningCount}
+          customersAffected={SEED_NETWORK.customersAffected}
+          feederCount={feeders.length}
+          lang={lang}
+          height={148}
+          compact
+        />
+      </GlassCard>
       {feeders.map((f, i) => (
         <FadeSlide key={f.id} delay={40 + i * 40}>
           <GlassCard glow={STATUS_COLOR[f.status]}>
@@ -506,13 +536,60 @@ function TabBar({ t, tab, setTab, badge }: { t: (k: Key) => string; tab: Tab; se
 
 const styles = StyleSheet.create({
   app: { flex: 1 },
+  hero: { height: 252, position: 'relative' },
+  heroTopBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 96,
+    backgroundColor: 'rgba(10,37,56,0.42)',
+  },
+  heroTop: {
+    position: 'absolute',
+    top: 8,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    zIndex: 2,
+  },
+  heroBrandCol: { flex: 1, minWidth: 0, paddingRight: 10, gap: 8 },
+  heroBrandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroBrandText: { flex: 1, minWidth: 0 },
+  heroActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, paddingTop: 2 },
+  langToggleHero: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  heroCaption: { position: 'absolute', bottom: 14, left: 18, right: 18 },
+  heroTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  heroSub: { color: 'rgba(255,255,255,0.7)', fontSize: 11, marginTop: 3, fontWeight: '600' },
+  brand: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  brandSub: { color: 'rgba(255,255,255,0.72)', fontSize: 11, marginTop: 1, fontWeight: '600' },
+  gearBtnHero: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   header: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, alignItems: 'flex-start' },
   logo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 10, ...shadow.sm },
   hello: { color: colors.text, fontSize: 22, fontWeight: '800' },
   headerSub: { color: colors.muted, fontSize: 12, marginTop: 2 },
   langToggle: { flexDirection: 'row', backgroundColor: colors.surfaceSoft, borderRadius: 999, padding: 3, borderWidth: 1, borderColor: colors.border },
   langBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  langBtnActive: { backgroundColor: colors.accent },
+  langBtnActive: { backgroundColor: 'rgba(255,255,255,0.28)' },
   gearBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { color: colors.text, fontWeight: '800', fontSize: 16, marginBottom: 12 },
   alertIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },

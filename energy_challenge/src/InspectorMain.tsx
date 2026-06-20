@@ -45,6 +45,7 @@ import {
   loadSpatialHotspots,
   loadModelIntelligence,
   loadFeederNtlRisk,
+  listReports,
   type QueuedInspection,
   type InspectionQueueItem,
   type CaseAnalysis,
@@ -59,8 +60,10 @@ import { invalidateCache } from './apiCache'
 import { CASE_STATUS_COLOR, clearCaseStatusData, markCaseInvestigating, markCaseResolved } from './caseStatus'
 import { assignFieldTaskFromCase } from './fieldBridge'
 import { getUnreadCount, notifyHighRiskCases, subscribeNotifications } from './notifications'
+import { isExpoGo } from './expoGo'
 import { formatLastSync } from './offlineSync'
 import { actionHint, dataSourceLabel, inspectorBriefing, offlineCaseBriefing, timeGreeting } from './humanize'
+import CommunityReportsScreen from './CommunityReportsScreen'
 import EvidenceCapture from './EvidenceCapture'
 import { buildCaseBrief } from './inspectionBrief'
 import type { CapturedPhoto, GpsStamp } from './inspectionEvidence'
@@ -110,7 +113,7 @@ function MapFallback({ height = 200 }: { height?: number }) {
   )
 }
 
-type Tab = 'cases' | 'map' | 'insights' | 'route' | 'sync'
+type Tab = 'cases' | 'reports' | 'map' | 'insights' | 'route' | 'sync'
 
 export default function InspectorMain({
   lang,
@@ -155,6 +158,7 @@ export default function InspectorMain({
   const [insightsRefreshing, setInsightsRefreshing] = useState(false)
   const [routeRefreshing, setRouteRefreshing] = useState(false)
   const [notifBadge, setNotifBadge] = useState(0)
+  const [newReportsCount, setNewReportsCount] = useState(0)
   const t = useMemo(() => makeT(lang), [lang])
   const casesRef = useRef(cases)
   casesRef.current = cases
@@ -194,6 +198,11 @@ export default function InspectorMain({
     }
   }, [])
 
+  const refreshNewReportsCount = useCallback(async () => {
+    const rows = await listReports()
+    setNewReportsCount(rows.filter((r) => r.status === 'new').length)
+  }, [])
+
   const refresh = useCallback(async (opts?: { showBusy?: boolean }) => {
     if (opts?.showBusy) setNetworkBusy(true)
 
@@ -213,10 +222,11 @@ export default function InspectorMain({
           void loadInspectionQueue().then(setInspectQueue)
           void loadDataSource().then(setDataSourceInfo)
           void loadNetworkHotspot().then(setHotspot)
+          void refreshNewReportsCount()
         }
       })
     }, 80)
-  }, [lang])
+  }, [lang, refreshNewReportsCount])
 
   useEffect(() => {
     let cancelled = false
@@ -230,12 +240,18 @@ export default function InspectorMain({
         setSource('cached')
       }
     })
-    const t = setTimeout(() => {
-      if (!cancelled) void refresh()
-    }, 320)
+    // Expo Go: skip auto network refresh — seed/cached is instant; user pull-to-refreshes.
+    if (!isExpoGo) {
+      const t = setTimeout(() => {
+        if (!cancelled) void refresh()
+      }, 320)
+      return () => {
+        cancelled = true
+        clearTimeout(t)
+      }
+    }
     return () => {
       cancelled = true
-      clearTimeout(t)
     }
   }, [refresh])
 
@@ -249,6 +265,7 @@ export default function InspectorMain({
   useEffect(() => {
     if (tab === 'insights') void reloadInsights()
     else if (tab === 'route') void reloadRoute()
+    else if (tab === 'reports') void refreshNewReportsCount()
     else if (tab === 'sync') void getQueue().then((q) => setQueueLen(q.length))
     else if (tab === 'map' && spatialZones.length === 0) {
       void loadSpatialHotspots(35).then((r) => {
@@ -258,7 +275,7 @@ export default function InspectorMain({
         }
       })
     }
-  }, [tab, reloadInsights, reloadRoute, spatialZones.length])
+  }, [tab, reloadInsights, reloadRoute, spatialZones.length, refreshNewReportsCount])
 
   const onInsightsRefresh = async () => {
     setInsightsRefreshing(true)
@@ -380,6 +397,22 @@ export default function InspectorMain({
                 refreshing={refreshing}
                 onRefresh={onRefresh}
               />
+            ) : tab === 'reports' ? (
+              <CommunityReportsScreen
+                t={t}
+                lang={lang}
+                session={session}
+                cases={cases}
+                onOpenCase={(customerId) => {
+                  const match = cases.find((c) => c.id === customerId)
+                  if (match) {
+                    setSelected(match)
+                    setTab('cases')
+                  } else {
+                    H.warn()
+                  }
+                }}
+              />
             ) : tab === 'map' ? (
               <MapScreen
                 t={t}
@@ -430,6 +463,7 @@ export default function InspectorMain({
                 }}
                 queueLen={queueLen}
                 notifBadge={notifBadge}
+                newReportsCount={newReportsCount}
               />
             )}
           </>
@@ -1126,13 +1160,14 @@ function InspectionForm({
             onGpsChange={setGps}
             labels={{
               title: sq ? 'Dëshmi në terren' : 'Field evidence',
-              subtitle: sq ? 'Foto + GPS për audit trail' : 'Photo + GPS audit trail',
+              subtitle: sq ? 'Foto, video + GPS për audit trail' : 'Photo, video + GPS audit trail',
               camera: sq ? 'Kamera' : 'Camera',
               gallery: sq ? 'Galeri' : 'Gallery',
+              video: sq ? 'Video' : 'Video',
               gps: 'GPS',
               gpsReady: sq ? 'Koordinatat u regjistruan' : 'Coordinates stamped',
               gpsMissing: sq ? 'Shtyp GPS për të regjistruar lokacionin' : 'Tap GPS to stamp field location',
-              noPhotos: sq ? 'Asnjë foto ende — kap dëshmi meteri' : 'No photos yet — capture meter evidence',
+              noPhotos: sq ? 'Asnjë media ende — kap dëshmi meteri' : 'No media yet — capture meter evidence',
             }}
           />
         </GlassCard>
@@ -1876,15 +1911,18 @@ function TabBar({
   setTab,
   queueLen,
   notifBadge,
+  newReportsCount,
 }: {
   t: (k: Key) => string
   tab: Tab
   setTab: (x: Tab) => void
   queueLen: number
   notifBadge: number
+  newReportsCount: number
 }) {
   const items: { key: Tab; icon: IconName; label: string }[] = [
     { key: 'cases', icon: 'grid', label: t('cases') },
+    { key: 'reports', icon: 'flag', label: t('insp_reports_tab') },
     { key: 'map', icon: 'map-pin', label: t('map') },
     { key: 'insights', icon: 'pie-chart', label: t('insights') },
     { key: 'route', icon: 'navigation', label: t('route') },
@@ -1895,7 +1933,7 @@ function TabBar({
       items={items}
       active={tab}
       onSelect={setTab}
-      badge={{ sync: queueLen, insights: notifBadge }}
+      badge={{ sync: queueLen, insights: notifBadge, reports: newReportsCount }}
       accent={colors.pink}
     />
   )

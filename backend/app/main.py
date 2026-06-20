@@ -6,6 +6,7 @@ from collections import defaultdict
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 from . import citizen as cz
 from .analysis import (
@@ -27,6 +28,7 @@ from .schemas import (
     ReportUpdate,
     SignupIn,
 )
+from .report_media import media_file_path
 from .store import band_for, get_state
 
 app = FastAPI(
@@ -686,6 +688,14 @@ def list_reports(status: str | None = None) -> list[dict]:
 @app.post("/api/reports")
 def create_report(payload: ReportCreate) -> dict:
     return get_state().create_report(payload.model_dump())
+
+
+@app.get("/api/reports/media/{report_id}/{filename}")
+def get_report_media(report_id: str, filename: str) -> FileResponse:
+    path = media_file_path(report_id, filename)
+    if not path:
+        raise HTTPException(404, "Media not found")
+    return FileResponse(path, media_type="image/png")
 
 
 @app.patch("/api/reports/{report_id}")

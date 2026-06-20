@@ -34,6 +34,9 @@ import { ChartSkeleton, CountUp, FadeSlide, FloatingTabBar, GlassCard, GlowButto
 import type { PieSlice } from './EnergyPieChart'
 import UsageBarChart from './UsageBarChart'
 import type { Session } from './store'
+import EvidenceCapture from './EvidenceCapture'
+import { mediaForReportSubmit, type CapturedMedia, type GpsStamp } from './inspectionEvidence'
+import ReportMediaGallery from './ReportMediaGallery'
 
 const EnergyPieChart = lazy(() => import('./EnergyPieChart'))
 
@@ -43,7 +46,7 @@ const EnergyCostCalculator = lazy(() => import('./EnergyCostCalculator'))
 
 type CTab = 'home' | 'usage' | 'assistant' | 'report'
 
-// --- Household energy categories (device consumption profile) ----------------
+const PIE_SIZE = 260
 const TARIFF = 14 // ALL per kWh, matches backend tariff
 
 type CatKey = 'lighting' | 'appliances' | 'heating' | 'cooling' | 'suspicious'
@@ -96,16 +99,44 @@ function catMeta(meta: CatMeta, lang: Lang): { label: string; devices: string; t
 
 interface BreakItem { meta: CatMeta & { label: string; devices: string; tip: string }; pct: number; kwh: number; cost: number }
 
+type RiskBand = 'low' | 'medium' | 'high' | 'critical'
+
+function riskBand(score: number): RiskBand {
+  if (score >= 75) return 'critical'
+  if (score >= 55) return 'high'
+  if (score >= 30) return 'medium'
+  return 'low'
+}
+
+/** Household mix (percent weights) calibrated to meter risk band — sums to 100. */
+const RISK_PROFILES: Record<RiskBand, Record<CatKey, number>> = {
+  low: { lighting: 14, appliances: 26, heating: 28, cooling: 27, suspicious: 5 },
+  medium: { lighting: 12, appliances: 24, heating: 26, cooling: 24, suspicious: 14 },
+  high: { lighting: 10, appliances: 22, heating: 23, cooling: 21, suspicious: 24 },
+  critical: { lighting: 8, appliances: 18, heating: 20, cooling: 18, suspicious: 36 },
+}
+
 function breakdown(ov: CitizenOverview, lang: Lang): BreakItem[] {
   const cats = categories()
-  const suspiciousW = 0.02 + (ov.anomaly ? 0.12 : Math.min(0.08, (ov.risk_score / 100) * 0.08))
-  const w: Record<CatKey, number> = {
-    lighting: 0.1,
-    appliances: 0.22,
-    heating: 0.28,
-    cooling: 0.28,
-    suspicious: suspiciousW,
+  const band = riskBand(ov.risk_score)
+  const w: Record<CatKey, number> = { ...RISK_PROFILES[band] }
+
+  // Suspicious slice tracks exact risk score (not flat 100%).
+  w.suspicious = Math.round((4 + (ov.risk_score / 100) * 34) * 10) / 10
+  if (band === 'low' && !ov.anomaly) w.suspicious = Math.min(w.suspicious, 7)
+  if (band === 'critical') w.suspicious = Math.max(w.suspicious, 28)
+
+  if (ov.change_pct > 15) {
+    w.heating += 3
+    w.cooling += 2
+    w.lighting -= 2
   }
+  if (ov.anomaly) {
+    w.suspicious += 6
+    w.appliances += 2
+    w.lighting = Math.max(6, w.lighting - 2)
+  }
+
   const total = Object.values(w).reduce((a, b) => a + b, 0)
   return cats.map((meta) => {
     const pct = w[meta.key] / total
@@ -175,6 +206,7 @@ export default function CitizenApp({
             setLang={setLang}
             session={session}
             ov={ov}
+            insets={insets}
             onClose={() => setShowProfile(false)}
             onLogout={onLogout}
             onSwitchRole={onSwitchRole}
@@ -210,7 +242,7 @@ export default function CitizenApp({
             </Suspense>
           </View>
         ) : (
-          <ReportScreen t={t} ov={ov} />
+          <ReportScreen t={t} ov={ov} lang={lang} />
         )}
         <CTabBar t={t} tab={tab} setTab={(x) => { H.tap(); setTab(x) }} />
       </View>
@@ -358,34 +390,43 @@ function HomeScreen({
         </GlassCard>
       </FadeSlide>
 
-      {/* 3D energy breakdown — the centerpiece */}
+      {/* Energy breakdown pie */}
       <FadeSlide delay={120} style={{ paddingHorizontal: 16, marginTop: 14 }}>
         <GlassCard pad={18} glass glow={colors.accent} style={styles.pieCard}>
-          <Text style={styles.cardTitle}>{t('energy_breakdown')}</Text>
-          <Text style={{ color: colors.muted, fontSize: 12, marginTop: -8, marginBottom: 6 }}>
-            {t('energy_breakdown_hint')}
-          </Text>
-
-          <View style={{ height: 300 }}>
-            <View style={styles.pieGlow} pointerEvents="none" />
-            <View style={{ marginTop: 20 }}>
-              <Suspense fallback={<ChartSkeleton height={260} radius={20} />}>
-                <EnergyPieChart slices={slices} selected={selected} onSelect={pick} />
-              </Suspense>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 4 }}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.cardTitle}>{t('energy_breakdown')}</Text>
+              <Text style={{ color: colors.muted, fontSize: 12, marginTop: -6 }}>
+                {t('energy_breakdown_hint')}
+              </Text>
             </View>
-            <PiePctLabels bd={bd} />
-            <View pointerEvents="none" style={styles.pieCenter}>
-              {sel ? (
-                <>
-                  <Text style={{ color: sel.meta.color, fontSize: 34, fontWeight: '800' }}>{Math.round(sel.pct * 100)}%</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>{sel.meta.label}</Text>
-                </>
-              ) : (
-                <>
-                  <Text style={{ color: colors.text, fontSize: 30, fontWeight: '800' }}>{Math.round(ov.month_kwh)}</Text>
-                  <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600' }}>kWh · {sq ? 'këtë muaj' : 'this month'}</Text>
-                </>
-              )}
+            <View style={[styles.riskChip, { borderColor: riskChipColor(ov.risk_score) + '55', backgroundColor: riskChipColor(ov.risk_score) + '14' }]}>
+              <Text style={{ color: riskChipColor(ov.risk_score), fontSize: 10, fontWeight: '800' }}>
+                {sq ? 'RREZIKU' : 'RISK'} {Math.round(ov.risk_score)}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.pieStage}>
+            <View style={styles.pieChartBox}>
+              <View style={styles.pieGlow} pointerEvents="none" />
+              <Suspense fallback={<ChartSkeleton height={PIE_SIZE} radius={20} />}>
+                <EnergyPieChart slices={slices} selected={selected} onSelect={pick} size={PIE_SIZE} />
+              </Suspense>
+              <PiePctLabels bd={bd} size={PIE_SIZE} />
+              <View pointerEvents="none" style={styles.pieCenter}>
+                {sel ? (
+                  <>
+                    <Text style={{ color: sel.meta.color, fontSize: 32, fontWeight: '800' }}>{Math.round(sel.pct * 100)}%</Text>
+                    <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600', textAlign: 'center' }}>{sel.meta.label}</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={{ color: colors.text, fontSize: 28, fontWeight: '800' }}>{Math.round(ov.month_kwh)}</Text>
+                    <Text style={{ color: colors.muted, fontSize: 11, fontWeight: '600' }}>kWh · {sq ? 'këtë muaj' : 'this month'}</Text>
+                  </>
+                )}
+              </View>
             </View>
           </View>
 
@@ -483,6 +524,13 @@ function HomeScreen({
   )
 }
 
+function riskChipColor(score: number): string {
+  if (score >= 75) return colors.critical
+  if (score >= 55) return colors.high
+  if (score >= 30) return colors.medium
+  return colors.low
+}
+
 function DetailStat({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
     <View style={{ flex: 1 }}>
@@ -492,23 +540,22 @@ function DetailStat({ label, value, color }: { label: string; value: string; col
   )
 }
 
-/** Percentage badges positioned around the 3D pie. */
-function PiePctLabels({ bd }: { bd: BreakItem[] }) {
-  const size = 300
+/** Percentage badges positioned around the pie (same coordinate space as chart). */
+function PiePctLabels({ bd, size = PIE_SIZE }: { bd: BreakItem[]; size?: number }) {
   const cx = size / 2
-  const cy = size / 2 - 8
-  const r = size * 0.36
-  let a = Math.PI / 2
+  const cy = size / 2
+  const r = size * 0.41
+  let a = -Math.PI / 2
   const labels = bd
     .map((b) => {
       const span = b.pct * Math.PI * 2
       const mid = a + span / 2
       a += span
-      if (b.pct < 0.05) return null
+      if (b.pct < 0.06) return null
       return {
         key: b.meta.key,
         x: cx + Math.cos(mid) * r,
-        y: cy - Math.sin(mid) * r,
+        y: cy + Math.sin(mid) * r,
         pct: Math.round(b.pct * 100),
         color: b.meta.color,
       }
@@ -633,10 +680,12 @@ const STATUS_COLOR: Record<string, string> = {
   resolved: colors.low,
 }
 
-function ReportScreen({ t, ov }: { t: (k: Key) => string; ov: CitizenOverview }) {
+function ReportScreen({ t, ov, lang }: { t: (k: Key) => string; ov: CitizenOverview; lang: Lang }) {
+  const sq = lang === 'sq'
   const [type, setType] = useState<string | null>(null)
   const [desc, setDesc] = useState('')
-  const [photos, setPhotos] = useState(0)
+  const [media, setMedia] = useState<CapturedMedia[]>([])
+  const [gps, setGps] = useState<GpsStamp | null>(null)
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [reports, setReports] = useState<Report[]>([])
@@ -649,18 +698,20 @@ function ReportScreen({ t, ov }: { t: (k: Key) => string; ov: CitizenOverview })
   const submit = async () => {
     if (!type) return
     setBusy(true)
+    const mediaPayload = await mediaForReportSubmit(media)
     const created = await createReport({
       type,
       description: desc,
       customer_id: ov.customer_id,
       district: ov.district,
-      media: Array.from({ length: photos }, (_, i) => `evidence_${i + 1}.jpg`),
+      media: mediaPayload,
     })
     H.success()
     setMsg(created?.id.startsWith('RPT-OFF') ? t('report_saved_offline') : t('report_submitted'))
     setType(null)
     setDesc('')
-    setPhotos(0)
+    setMedia([])
+    setGps(null)
     setBusy(false)
     refresh()
     setTimeout(() => setMsg(''), 3000)
@@ -700,10 +751,26 @@ function ReportScreen({ t, ov }: { t: (k: Key) => string; ov: CitizenOverview })
             placeholderTextColor={colors.muted2}
             style={styles.reportInput}
           />
-          <TouchableOpacity onPress={() => { H.tap(); setPhotos((p) => p + 1) }} style={[styles.evidenceBtn, { flexDirection: 'row', alignItems: 'center', gap: 8 }]}>
-            <Icon name="camera" size={17} color={colors.text} />
-            <Text style={{ color: colors.text }}>{t('add_evidence')}{photos > 0 ? `  ·  ${photos}` : ''}</Text>
-          </TouchableOpacity>
+          <View style={{ marginTop: 14, marginHorizontal: -4, borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+            <EvidenceCapture
+              photos={media}
+              onPhotosChange={setMedia}
+              gps={gps}
+              onGpsChange={setGps}
+              showGps={false}
+              labels={{
+                title: t('add_evidence'),
+                subtitle: sq ? 'Kamera ose galeri — foto & video' : 'Camera or gallery — photos & video',
+                camera: sq ? 'Foto' : 'Photo',
+                gallery: sq ? 'Galeri' : 'Gallery',
+                video: sq ? 'Video' : 'Video',
+                gps: 'GPS',
+                gpsReady: '',
+                gpsMissing: '',
+                noPhotos: sq ? 'Shto foto ose video si provë' : 'Add photos or video as evidence',
+              }}
+            />
+          </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10 }}>
             <Icon name="lock" size={12} color={colors.muted2} />
             <Text style={{ color: colors.muted2, fontSize: 11 }}>{t('anonymous_note')}</Text>
@@ -723,6 +790,11 @@ function ReportScreen({ t, ov }: { t: (k: Key) => string; ov: CitizenOverview })
                 <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>{r.id} · {r.type.replace('_', ' ')}</Text>
                 <Text style={{ color: colors.muted, fontSize: 12, marginTop: 2 }} numberOfLines={1}>{r.description}</Text>
                 {r.district && <Text style={{ color: colors.muted2, fontSize: 11, marginTop: 2 }}>{r.district}</Text>}
+                {(r.media?.length ?? 0) > 0 ? (
+                  <View style={{ marginTop: 10 }}>
+                    <ReportMediaGallery media={r.media!} compact />
+                  </View>
+                ) : null}
               </View>
               <Pill
                 label={t(('status_' + r.status) as Key) || r.status}
@@ -806,20 +878,28 @@ const styles = StyleSheet.create({
   },
   kpiRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginTop: 12 },
   pieCard: {},
+  pieStage: { alignItems: 'center', paddingVertical: 4 },
+  pieChartBox: { width: PIE_SIZE, height: PIE_SIZE, position: 'relative' },
+  riskChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, marginLeft: 8 },
   pieGlow: {
     position: 'absolute',
-    alignSelf: 'center',
-    top: '18%',
-    width: 220,
-    height: 220,
-    borderRadius: 110,
+    top: PIE_SIZE * 0.08,
+    left: PIE_SIZE * 0.08,
+    width: PIE_SIZE * 0.84,
+    height: PIE_SIZE * 0.84,
+    borderRadius: PIE_SIZE * 0.42,
     backgroundColor: colors.accent + '18',
     shadowColor: colors.accent,
     shadowOpacity: 0.35,
     shadowRadius: 40,
     shadowOffset: { width: 0, height: 0 },
   },
-  pieCenter: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
+  pieCenter: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: PIE_SIZE * 0.22,
+  },
   pctBadge: {
     position: 'absolute',
     minWidth: 40,

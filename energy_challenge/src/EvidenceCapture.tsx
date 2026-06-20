@@ -1,21 +1,26 @@
-/** Premium photo + GPS evidence capture for inspections. */
+/** Photo, video + GPS evidence capture for inspections. */
 import { useCallback, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
-  ScrollView,
+  Modal,
+  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native'
+import { Video, ResizeMode } from 'expo-av'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   captureGps,
-  capturePhoto,
+  captureMedia,
   formatGpsLine,
-  requestEvidencePermissions,
-  type CapturedPhoto,
+  formatMediaDuration,
+  requestGpsPermission,
+  requestMediaPermissions,
+  type CapturedMedia,
   type GpsStamp,
 } from './inspectionEvidence'
 import * as H from './haptics'
@@ -28,9 +33,11 @@ export default function EvidenceCapture({
   gps,
   onGpsChange,
   labels,
+  showGps = true,
+  allowVideo = true,
 }: {
-  photos: CapturedPhoto[]
-  onPhotosChange: (p: CapturedPhoto[]) => void
+  photos: CapturedMedia[]
+  onPhotosChange: (p: CapturedMedia[]) => void
   gps: GpsStamp | null
   onGpsChange: (g: GpsStamp | null) => void
   labels: {
@@ -42,21 +49,25 @@ export default function EvidenceCapture({
     gpsReady: string
     gpsMissing: string
     noPhotos: string
+    video?: string
   }
+  showGps?: boolean
+  allowVideo?: boolean
 }) {
-  const [busy, setBusy] = useState<'cam' | 'lib' | 'gps' | null>(null)
+  const { width: winW } = useWindowDimensions()
+  const thumb = Math.min(108, Math.floor((winW - 56) / 3))
+  const [busy, setBusy] = useState<'cam' | 'lib' | 'vid' | 'gps' | null>(null)
+  const [preview, setPreview] = useState<CapturedMedia | null>(null)
 
-  const ensurePerms = useCallback(async () => {
-    const ok = await requestEvidencePermissions()
-    if (!ok) H.warn()
-    return ok
-  }, [])
-
-  const addPhoto = async (camera: boolean) => {
-    setBusy(camera ? 'cam' : 'lib')
+  const addMedia = async (camera: boolean, kind: 'image' | 'video' | 'any') => {
+    const key = kind === 'video' ? 'vid' : camera ? 'cam' : 'lib'
+    setBusy(key)
     try {
-      if (!(await ensurePerms())) return
-      const shot = await capturePhoto(camera)
+      if (!(await requestMediaPermissions())) {
+        H.warn()
+        return
+      }
+      const shot = await captureMedia(camera, kind)
       if (shot) {
         H.success()
         onPhotosChange([...photos, shot])
@@ -69,7 +80,10 @@ export default function EvidenceCapture({
   const stampGps = async () => {
     setBusy('gps')
     try {
-      if (!(await ensurePerms())) return
+      if (!(await requestGpsPermission())) {
+        H.warn()
+        return
+      }
       const g = await captureGps()
       if (g) {
         H.success()
@@ -80,10 +94,15 @@ export default function EvidenceCapture({
     }
   }
 
-  const removePhoto = (idx: number) => {
-    H.tap()
-    onPhotosChange(photos.filter((_, i) => i !== idx))
-  }
+  const removePhoto = useCallback(
+    (idx: number) => {
+      H.tap()
+      onPhotosChange(photos.filter((_, i) => i !== idx))
+    },
+    [onPhotosChange, photos],
+  )
+
+  const videoLabel = labels.video ?? 'Video'
 
   return (
     <View style={styles.wrap}>
@@ -91,9 +110,13 @@ export default function EvidenceCapture({
         <View style={styles.headIcon}>
           <Icon name="camera" size={20} color={colors.accent} />
         </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{labels.title}</Text>
-          <Text style={styles.sub}>{labels.subtitle}</Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={styles.title} numberOfLines={1}>
+            {labels.title}
+          </Text>
+          <Text style={styles.sub} numberOfLines={2}>
+            {labels.subtitle}
+          </Text>
         </View>
       </LinearGradient>
 
@@ -102,34 +125,49 @@ export default function EvidenceCapture({
           icon="camera"
           label={labels.camera}
           loading={busy === 'cam'}
-          onPress={() => void addPhoto(true)}
+          onPress={() => void addMedia(true, 'image')}
           grad={gradients.blue}
         />
         <ActionChip
           icon="image"
           label={labels.gallery}
           loading={busy === 'lib'}
-          onPress={() => void addPhoto(false)}
+          onPress={() => void addMedia(false, 'any')}
           grad={gradients.violet}
         />
-        <ActionChip
-          icon="map-pin"
-          label={labels.gps}
-          loading={busy === 'gps'}
-          onPress={() => void stampGps()}
-          grad={gps ? gradients.success : gradients.pinkv}
-        />
+        {allowVideo ? (
+          <ActionChip
+            icon="video"
+            label={videoLabel}
+            loading={busy === 'vid'}
+            onPress={() => void addMedia(true, 'video')}
+            grad={gradients.pinkv}
+          />
+        ) : null}
+        {showGps ? (
+          <ActionChip
+            icon="map-pin"
+            label={labels.gps}
+            loading={busy === 'gps'}
+            onPress={() => void stampGps()}
+            grad={gps ? gradients.success : gradients.pinkv}
+          />
+        ) : null}
       </View>
 
-      {gps ? (
-        <View style={styles.gpsBadge}>
-          <Icon name="navigation" size={14} color={colors.low} />
-          <Text style={styles.gpsText}>{labels.gpsReady}</Text>
-          <Text style={styles.gpsCoords}>{formatGpsLine(gps)}</Text>
-        </View>
-      ) : (
-        <Text style={styles.gpsHint}>{labels.gpsMissing}</Text>
-      )}
+      {showGps ? (
+        gps ? (
+          <View style={styles.gpsBadge}>
+            <Icon name="navigation" size={14} color={colors.low} />
+            <Text style={styles.gpsText}>{labels.gpsReady}</Text>
+            <Text style={styles.gpsCoords} numberOfLines={1}>
+              {formatGpsLine(gps)}
+            </Text>
+          </View>
+        ) : (
+          <Text style={styles.gpsHint}>{labels.gpsMissing}</Text>
+        )
+      ) : null}
 
       {photos.length === 0 ? (
         <View style={styles.empty}>
@@ -137,17 +175,50 @@ export default function EvidenceCapture({
           <Text style={styles.emptyText}>{labels.noPhotos}</Text>
         </View>
       ) : (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoRow}>
+        <View style={styles.mediaGrid}>
           {photos.map((p, i) => (
-            <View key={p.uri + i} style={styles.thumbWrap}>
-              <Image source={{ uri: p.uri }} style={styles.thumb} />
+            <View key={p.uri + i} style={[styles.thumbWrap, { width: thumb, height: thumb }]}>
+              <Pressable onPress={() => setPreview(p)} style={StyleSheet.absoluteFill}>
+                {p.kind === 'image' ? (
+                  <Image source={{ uri: p.uri }} style={styles.thumb} />
+                ) : (
+                  <View style={[styles.thumb, styles.videoThumb]}>
+                    <Icon name="play-circle" size={32} color="#fff" />
+                    {p.duration ? (
+                      <Text style={styles.durationBadge}>{formatMediaDuration(p.duration)}</Text>
+                    ) : null}
+                  </View>
+                )}
+              </Pressable>
               <TouchableOpacity style={styles.remove} onPress={() => removePhoto(i)}>
                 <Icon name="x" size={12} color="#fff" />
               </TouchableOpacity>
             </View>
           ))}
-        </ScrollView>
+        </View>
       )}
+
+      <Modal visible={preview != null} animationType="fade" transparent onRequestClose={() => setPreview(null)}>
+        <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setPreview(null)} />
+          <View style={styles.modalCard}>
+            {preview?.kind === 'video' ? (
+              <Video
+                source={{ uri: preview.uri }}
+                style={styles.previewVideo}
+                useNativeControls
+                resizeMode={ResizeMode.CONTAIN}
+                shouldPlay
+              />
+            ) : preview ? (
+              <Image source={{ uri: preview.uri }} style={styles.previewImage} resizeMode="contain" />
+            ) : null}
+            <TouchableOpacity style={styles.modalClose} onPress={() => setPreview(null)}>
+              <Icon name="x" size={18} color="#fff" />
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </View>
   )
 }
@@ -159,7 +230,7 @@ function ActionChip({
   loading,
   grad,
 }: {
-  icon: 'camera' | 'image' | 'map-pin'
+  icon: 'camera' | 'image' | 'map-pin' | 'video'
   label: string
   onPress: () => void
   loading: boolean
@@ -173,7 +244,9 @@ function ActionChip({
         ) : (
           <>
             <Icon name={icon} size={16} color="#fff" />
-            <Text style={styles.chipLabel}>{label}</Text>
+            <Text style={styles.chipLabel} numberOfLines={2}>
+              {label}
+            </Text>
           </>
         )}
       </LinearGradient>
@@ -182,7 +255,7 @@ function ActionChip({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: 12 },
+  wrap: { gap: 12, paddingHorizontal: 12, paddingBottom: 12 },
   head: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -203,14 +276,20 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontWeight: '800', fontSize: 15 },
   sub: { color: colors.muted, fontSize: 11, marginTop: 3, lineHeight: 16 },
-  actions: { flexDirection: 'row', gap: 8 },
-  chipOuter: { flex: 1, borderRadius: radius.md, overflow: 'hidden' },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'space-between',
+  },
+  chipOuter: { width: '48%', borderRadius: radius.md, overflow: 'hidden' },
   chip: {
-    paddingVertical: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 4,
-    minHeight: 56,
+    minHeight: 54,
   },
   chipLabel: { color: '#fff', fontSize: 10, fontWeight: '800', textAlign: 'center' },
   gpsBadge: {
@@ -227,7 +306,7 @@ const styles = StyleSheet.create({
   empty: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 28,
+    paddingVertical: 24,
     backgroundColor: colors.surfaceSoft,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -235,14 +314,32 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     gap: 8,
   },
-  emptyText: { color: colors.muted, fontSize: 12 },
-  photoRow: { gap: 10, paddingVertical: 4 },
-  thumbWrap: { position: 'relative' },
+  emptyText: { color: colors.muted, fontSize: 12, textAlign: 'center', paddingHorizontal: 12 },
+  mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  thumbWrap: { position: 'relative', borderRadius: radius.md, overflow: 'hidden' },
   thumb: {
-    width: 96,
-    height: 96,
+    width: '100%',
+    height: '100%',
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
+  },
+  videoThumb: {
+    backgroundColor: '#1a1f2e',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  durationBadge: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    color: '#fff',
+    fontSize: 10,
+    fontWeight: '700',
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
   },
   remove: {
     position: 'absolute',
@@ -252,6 +349,34 @@ const styles = StyleSheet.create({
     height: 22,
     borderRadius: 11,
     backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.88)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: radius.lg,
+    overflow: 'hidden',
+    backgroundColor: '#000',
+  },
+  previewImage: { width: '100%', height: 360, backgroundColor: '#000' },
+  previewVideo: { width: '100%', height: 360, backgroundColor: '#000' },
+  modalClose: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
   },

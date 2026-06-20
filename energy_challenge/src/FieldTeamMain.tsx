@@ -47,6 +47,7 @@ import {
 } from './ui'
 import RouteTimelinePanel from './RouteTimelinePanel'
 import EvidenceCapture from './EvidenceCapture'
+import FieldTeamHeroPanel from './FieldTeamHeroPanel'
 import type { CapturedPhoto, GpsStamp } from './inspectionEvidence'
 
 type Tab = 'home' | 'tasks' | 'inspect' | 'route' | 'sync'
@@ -196,30 +197,38 @@ function HomeTab({
   const done = tasks.filter((x) => x.status === 'completed').length
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 110 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <LinearGradient colors={gradients.violet} style={styles.logo}><Icon name="tool" size={20} color="#fff" /></LinearGradient>
-          <Text style={styles.hello}>{timeGreeting(lang)}, {session.name.split(' ')[0]}</Text>
-          <Text style={styles.headerSub}>{t('role_field')}</Text>
-        </View>
-        <View style={{ alignItems: 'flex-end', gap: 8 }}>
-          <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
-          <View style={styles.langToggle}>
-            {(['en', 'sq'] as Lang[]).map((l) => (
-              <TouchableOpacity key={l} onPress={() => setLang(l)} style={[styles.langBtn, lang === l && styles.langBtnActive]}>
-                <Text style={{ color: lang === l ? '#fff' : colors.muted, fontSize: 11, fontWeight: '800' }}>{l.toUpperCase()}</Text>
-              </TouchableOpacity>
-            ))}
+      <View style={styles.hero}>
+        <FieldTeamHeroPanel active={active} pending={pending} done={done} lang={lang} height={252} />
+        <View style={styles.heroTopBackdrop} pointerEvents="none" />
+        <View style={styles.heroTop} pointerEvents="box-none">
+          <View style={styles.heroBrandCol}>
+            <View style={styles.heroBrandRow}>
+              <LinearGradient colors={gradients.violet} style={styles.logo}>
+                <Icon name="tool" size={20} color="#fff" />
+              </LinearGradient>
+              <View style={styles.heroBrandText}>
+                <Text style={styles.brand}>VoltGuard</Text>
+                <Text style={styles.brandSub} numberOfLines={1}>{t('role_field')}</Text>
+              </View>
+            </View>
+            <View style={styles.langToggleHero}>
+              {(['en', 'sq'] as Lang[]).map((l) => (
+                <TouchableOpacity key={l} onPress={() => setLang(l)} style={[styles.langBtn, lang === l && styles.langBtnActive]}>
+                  <Text style={{ color: lang === l ? '#fff' : 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '800' }}>{l.toUpperCase()}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
-            <TouchableOpacity onPress={onSwitchRole} style={styles.gearBtn}><Icon name="repeat" size={16} color={colors.text} /></TouchableOpacity>
-            <TouchableOpacity onPress={() => { H.warn(); onLogout() }} style={styles.gearBtn}><Icon name="log-out" size={16} color={colors.text} /></TouchableOpacity>
+          <View style={styles.heroActions}>
+            <Pill label={online ? t('online') : t('offline')} color={online ? colors.low : colors.muted2} />
+            <TouchableOpacity onPress={onSwitchRole} style={styles.gearBtnHero}><Icon name="repeat" size={16} color="#fff" /></TouchableOpacity>
+            <TouchableOpacity onPress={() => { H.warn(); onLogout() }} style={styles.gearBtnHero}><Icon name="log-out" size={16} color="#fff" /></TouchableOpacity>
           </View>
         </View>
       </View>
-      <FadeSlide delay={30} style={{ paddingHorizontal: 16 }}>
+
+      <FadeSlide delay={30} style={{ paddingHorizontal: 16, marginTop: 12 }}>
         <GlassCard glow={colors.violet} glass>
-          <Text style={styles.cardTitle}>{t('ft_daily_summary')}</Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
             {[
               { label: t('ft_assigned'), value: active, color: colors.accent },
@@ -227,11 +236,19 @@ function HomeTab({
               { label: t('status_completed'), value: done, color: colors.low },
             ].map((s) => (
               <View key={s.label} style={styles.statBox}>
-                <Text style={{ color: s.color, fontSize: 24, fontWeight: '800' }}>{s.value}</Text>
+                <Text style={{ color: s.color, fontSize: 22, fontWeight: '800' }}>{s.value}</Text>
                 <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '600', marginTop: 4 }}>{s.label}</Text>
               </View>
             ))}
           </View>
+          <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '600', marginTop: 14 }}>
+            {timeGreeting(lang)}, {session.name.split(' ')[0]}
+          </Text>
+          <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20, marginTop: 6 }}>
+            {lang === 'sq'
+              ? `${active} detyra aktive · ${pending} në pritje · ${done} të kryera sot.`
+              : `${active} active jobs · ${pending} upcoming · ${done} completed today.`}
+          </Text>
         </GlassCard>
       </FadeSlide>
       <FadeSlide delay={80} style={{ paddingHorizontal: 16, marginTop: 14 }}>
@@ -392,9 +409,10 @@ function InspectTab({
           onGpsChange={setGps}
           labels={{
             title: sq ? 'Dëshmi terreni' : 'Field evidence',
-            subtitle: sq ? 'Foto + GPS për raport' : 'Photo + GPS for report',
+            subtitle: sq ? 'Foto, video + GPS për raport' : 'Photo, video + GPS for report',
             camera: t('ft_add_photo'),
             gallery: sq ? 'Galeri' : 'Gallery',
+            video: sq ? 'Video' : 'Video',
             gps: 'GPS',
             gpsReady: sq ? 'Lokacioni u regjistrua' : 'Location stamped',
             gpsMissing: sq ? 'Regjistro GPS para mbylljes' : 'Stamp GPS before closure',
@@ -508,13 +526,60 @@ function TabBar({ t, tab, setTab, queueLen, pending, notifBadge }: { t: (k: Key)
 const styles = StyleSheet.create({
   app: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  hero: { height: 252, position: 'relative' },
+  heroTopBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 96,
+    backgroundColor: 'rgba(26,21,48,0.45)',
+  },
+  heroTop: {
+    position: 'absolute',
+    top: 8,
+    left: 16,
+    right: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    zIndex: 2,
+  },
+  heroBrandCol: { flex: 1, minWidth: 0, paddingRight: 10, gap: 8 },
+  heroBrandRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  heroBrandText: { flex: 1, minWidth: 0 },
+  heroActions: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0, paddingTop: 2 },
+  langToggleHero: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 999,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  heroCaption: { position: 'absolute', bottom: 14, left: 18, right: 18 },
+  heroTitle: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  heroSub: { color: 'rgba(255,255,255,0.7)', fontSize: 11, marginTop: 3, fontWeight: '600' },
+  brand: { color: '#fff', fontSize: 17, fontWeight: '800' },
+  brandSub: { color: 'rgba(255,255,255,0.72)', fontSize: 11, marginTop: 1, fontWeight: '600' },
+  gearBtnHero: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   header: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12 },
   logo: { width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 10, ...shadow.sm },
   hello: { color: colors.text, fontSize: 22, fontWeight: '800' },
   headerSub: { color: colors.muted, fontSize: 12, marginTop: 2 },
   langToggle: { flexDirection: 'row', backgroundColor: colors.surfaceSoft, borderRadius: 999, padding: 3, borderWidth: 1, borderColor: colors.border },
   langBtn: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  langBtnActive: { backgroundColor: colors.violet },
+  langBtnActive: { backgroundColor: 'rgba(255,255,255,0.28)' },
   gearBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { color: colors.text, fontWeight: '800', fontSize: 16, marginBottom: 8 },
   statBox: { flex: 1, backgroundColor: colors.surfaceSoft, borderRadius: radius.lg, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.border },

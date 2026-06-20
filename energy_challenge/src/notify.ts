@@ -1,40 +1,27 @@
 // Guarded local-notification helper. Dynamic import keeps expo-notifications
 // off the critical startup path until a notification is actually needed.
 
-let configured = false
-
-async function ensure(): Promise<boolean> {
-  try {
-    const Notifications = await import('expo-notifications')
-    if (!configured) {
-      Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowBanner: true,
-          shouldShowList: true,
-          shouldPlaySound: false,
-          shouldSetBadge: false,
-        }),
-      })
-      configured = true
-    }
-    const { status } = await Notifications.getPermissionsAsync()
-    if (status !== 'granted') {
-      const req = await Notifications.requestPermissionsAsync()
-      return req.status === 'granted'
-    }
-    return true
-  } catch {
-    return false
-  }
-}
+import { Platform } from 'react-native'
+import { APP_NOTIFICATION_NAME, NOTIFICATION_CHANNEL_ID, setupNotifications } from './notificationSetup'
 
 export async function notifyAlert(title: string, body: string): Promise<boolean> {
   try {
-    const ok = await ensure()
-    if (!ok) return false
+    await setupNotifications()
     const Notifications = await import('expo-notifications')
+    const { status } = await Notifications.getPermissionsAsync()
+    if (status !== 'granted') {
+      const req = await Notifications.requestPermissionsAsync()
+      if (req.status !== 'granted') return false
+    }
     await Notifications.scheduleNotificationAsync({
-      content: { title, body, sound: false },
+      content: {
+        title: APP_NOTIFICATION_NAME,
+        subtitle: Platform.OS === 'ios' ? title : undefined,
+        body: Platform.OS === 'android' ? `${title}: ${body}` : body,
+        sound: false,
+        data: { app: APP_NOTIFICATION_NAME, alertTitle: title },
+        ...(Platform.OS === 'android' ? { channelId: NOTIFICATION_CHANNEL_ID } : {}),
+      },
       trigger: null,
     })
     return true

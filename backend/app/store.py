@@ -85,6 +85,8 @@ class AppState:
 
     def _seed_reports(self) -> None:
         """Pre-populate a few citizen reports so the admin views are not empty."""
+        from .report_media import seed_demo_png
+
         samples = [
             ("Meter tampering suspected at neighbour", "tampering", "investigating"),
             ("Illegal wire connection on the pole", "illegal_connection", "new"),
@@ -94,9 +96,15 @@ class AppState:
         for i, (desc, kind, status) in enumerate(samples):
             r = ranked[i * 3]
             cust = self.customers_by_id[r["id"]]
+            rep_id = f"REP-{next(self._report_counter):04d}"
+            media: list[str] = []
+            if i == 1:
+                demo_url = seed_demo_png(rep_id)
+                if demo_url:
+                    media = [demo_url]
             self.reports.append(
                 {
-                    "id": f"REP-{next(self._report_counter):04d}",
+                    "id": rep_id,
                     "reporter": "Anonymous citizen",
                     "type": kind,
                     "description": desc,
@@ -104,7 +112,7 @@ class AppState:
                     "district": cust["district"],
                     "lat": cust["lat"] + 0.002,
                     "lon": cust["lon"] + 0.002,
-                    "media": [],
+                    "media": media,
                     "status": status,
                     "assigned_to": None,
                     "created_at": datetime.now(timezone.utc).isoformat(),
@@ -114,10 +122,14 @@ class AppState:
 
     # ----------------------------------------------------------------- reports
     def create_report(self, payload: dict) -> dict:
+        from .report_media import persist_report_media
+
         with self._lock:
             cust = self.customers_by_id.get(payload.get("customer_id"))
+            rep_id = f"REP-{next(self._report_counter):04d}"
+            media_urls = persist_report_media(rep_id, payload.get("media") or [])
             rep = {
-                "id": f"REP-{next(self._report_counter):04d}",
+                "id": rep_id,
                 "reporter": payload.get("reporter", "Anonymous citizen"),
                 "type": payload.get("type", "other"),
                 "description": payload.get("description", ""),
@@ -125,7 +137,7 @@ class AppState:
                 "district": cust["district"] if cust else payload.get("district"),
                 "lat": payload.get("lat"),
                 "lon": payload.get("lon"),
-                "media": payload.get("media", []),
+                "media": media_urls,
                 "status": "new",
                 "assigned_to": None,
                 "created_at": datetime.now(timezone.utc).isoformat(),

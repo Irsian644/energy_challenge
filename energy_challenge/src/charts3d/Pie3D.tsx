@@ -28,7 +28,7 @@ function PieScene({
   const inner = 0.55
   const outer = 1.05
   return (
-    <group ref={group} rotation={[0.55, 0, 0]}>
+    <group ref={group} rotation={[0.42, 0, 0]} position={[0, -0.05, 0]}>
       {slices.map((seg) => {
         const theta = Math.max(seg.pct * Math.PI * 2, 0.02)
         const isSel = selected === seg.key
@@ -74,7 +74,7 @@ export default function Pie3D({
 
   return (
     <View style={{ width: size, height: size, alignSelf: 'center' }}>
-      <ChartCanvas height={size} width={size} camera={{ position: [0, 2.8, 3.6], fov: 38 }}>
+      <ChartCanvas height={size} width={size} camera={{ position: [0, 2.05, 3.05], fov: 34 }}>
         <PieScene slices={normalized} selected={selected} />
       </ChartCanvas>
       {normalized.map((seg, i) => {

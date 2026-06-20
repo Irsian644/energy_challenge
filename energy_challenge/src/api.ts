@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
-import { applyApiBaseFromBoot } from './bootstrap'
+import { getApiBase, initApiBase, setApiBase, setApiBaseFromBoot } from './apiBase'
 import { readCache, writeCache } from './apiCache'
 import { mergeCasesWithStatus } from './caseStatus'
 import {
@@ -16,51 +16,16 @@ import {
   type StatsInfo,
 } from './data'
 import { CACHE_CASES_KEY } from './cacheKeys'
+import { networkTimeoutMs } from './expoGo'
 
-// Backend base URL. Configurable at runtime from the in-app Settings screen and
-// persisted, so a physical device can point at your machine's LAN IP without a
-// rebuild. Defaults to localhost for simulators.
-function defaultApiBase(): string {
-  try {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('./env').ENV.API_URL as string
-  } catch {
-    return 'http://localhost:8000'
-  }
-}
-const DEFAULT_BASE = defaultApiBase()
-let apiBase = DEFAULT_BASE
+export { getApiBase, initApiBase, setApiBase, setApiBaseFromBoot } from './apiBase'
+export type { AuthUser, AuthResult } from './apiAuth'
+export { login, signup, logout } from './apiAuth'
 
 const CACHE_CASES = CACHE_CASES_KEY
 const QUEUE_KEY = 'vg_sync_queue'
 const REPORT_QUEUE_KEY = 'vg_report_queue'
 const LAST_SYNC = 'vg_last_sync'
-const API_BASE_KEY = 'vg_api_base'
-
-export async function initApiBase(): Promise<string> {
-  try {
-    const saved = await AsyncStorage.getItem(API_BASE_KEY)
-    if (saved) apiBase = saved
-  } catch {
-    /* ignore */
-  }
-  return apiBase
-}
-
-/** Apply URL from boot bundle (skips extra storage read). */
-export function setApiBaseFromBoot(saved: string | null): string {
-  apiBase = applyApiBaseFromBoot(saved, DEFAULT_BASE)
-  return apiBase
-}
-
-export function getApiBase(): string {
-  return apiBase
-}
-
-export async function setApiBase(url: string): Promise<void> {
-  apiBase = url.trim().replace(/\/+$/, '') || DEFAULT_BASE
-  await AsyncStorage.setItem(API_BASE_KEY, apiBase)
-}
 
 export interface QueuedInspection {
   customer_id: string
@@ -79,11 +44,12 @@ export interface QueuedInspection {
   last_error?: string
 }
 
-async function tryFetch<T>(path: string, ms = 1800): Promise<T | null> {
+async function tryFetch<T>(path: string, ms = 8000): Promise<T | null> {
+  const timeout = networkTimeoutMs(ms)
   try {
     const ctrl = new AbortController()
-    const timer = setTimeout(() => ctrl.abort(), ms)
-    const res = await fetch(`${apiBase}${path}`, { signal: ctrl.signal })
+    const timer = setTimeout(() => ctrl.abort(), timeout)
+    const res = await fetch(`${getApiBase()}${path}`, { signal: ctrl.signal })
     clearTimeout(timer)
     if (!res.ok) return null
     return (await res.json()) as T
@@ -144,21 +110,22 @@ type ApiCustomerRow = Parameters<typeof rowToCase>[0]
 /** Single list request — detail fields load lazily via `loadCaseDetail`. */
 export async function loadCases(): Promise<{ cases: Case[]; source: 'live' | 'cached' | 'seed' }> {
   const cached = await getCachedCases()
-  const online = await isOnline()
-  if (!online) {
-    if (cached.length) return { cases: await mergeCasesWithStatus(cached), source: 'cached' }
-    return { cases: await mergeCasesWithStatus(SEED_CASES), source: 'seed' }
+  const seedOrCache = async () => {
+    if (cached.length) return { cases: await mergeCasesWithStatus(cached), source: 'cached' as const }
+    return { cases: await mergeCasesWithStatus(SEED_CASES), source: 'seed' as const }
   }
 
-  const live = await tryFetch<{ items: ApiCustomerRow[] }>(CUSTOMERS_LIST_PATH, 4000)
+  const online = await isOnline()
+  if (!online) return seedOrCache()
+
+  const live = await tryFetch<{ items: ApiCustomerRow[] }>(CUSTOMERS_LIST_PATH, 12000)
   if (live?.items?.length) {
     const cases = live.items.map(rowToCase)
     void AsyncStorage.setItem(CACHE_CASES, JSON.stringify(cases))
     return { cases: await mergeCasesWithStatus(cases), source: 'live' }
   }
 
-  if (cached.length) return { cases: await mergeCasesWithStatus(cached), source: 'cached' }
-  return { cases: await mergeCasesWithStatus(SEED_CASES), source: 'seed' }
+  return seedOrCache()
 }
 
 function parseTimeseries(raw: unknown): number[] {
@@ -251,7 +218,7 @@ function normalizeRoute(raw: typeof SEED_ROUTE) {
 export async function loadStats(): Promise<StatsInfo> {
   const cached = readCache<StatsInfo>('api:stats', 120_000)
   if (cached) return cached
-  const live = await tryFetch<any>('/api/stats', 1200)
+  const live = await tryFetch<any>('/api/stats', 8000)
   if (live) {
     const data: StatsInfo = {
       total_customers: live.total_customers ?? SEED_STATS.total_customers,
@@ -286,7 +253,7 @@ export function statsFromCases(cases: Case[]): StatsInfo {
 export async function loadClusters(): Promise<ClusterInfo[]> {
   const cached = readCache<ClusterInfo[]>('api:clusters', 120_000)
   if (cached) return cached
-  const live = await tryFetch<ClusterInfo[]>('/api/clusters', 1200)
+  const live = await tryFetch<ClusterInfo[]>('/api/clusters', 8000)
   const data = live ?? SEED_CLUSTERS
   writeCache('api:clusters', data)
   return data
@@ -295,7 +262,7 @@ export async function loadClusters(): Promise<ClusterInfo[]> {
 export async function loadRegions(): Promise<RegionInfo[]> {
   const cached = readCache<RegionInfo[]>('api:regions', 120_000)
   if (cached) return cached
-  const live = await tryFetch<any[]>('/api/regions', 1200)
+  const live = await tryFetch<any[]>('/api/regions', 8000)
   const data = live ? live.map((r) => ({ district: r.district, customers: r.customers, avg_risk: r.avg_risk, high_risk: r.high_risk })) : SEED_REGIONS
   writeCache('api:regions', data)
   return data
@@ -341,6 +308,8 @@ export interface Report {
   type: string
   description: string
   district: string | null
+  customer_id?: string | null
+  media?: string[]
   status: string
   assigned_to: string | null
   created_at: string
@@ -358,20 +327,20 @@ export async function getCachedOverview(): Promise<CitizenOverview | null> {
 }
 
 const SEED_OVERVIEW: CitizenOverview = {
-  customer_id: 'ALB-100135',
-  name: 'Rudina Krasniqi',
+  customer_id: 'ALB-100001',
+  name: 'Citizen Demo',
   district: 'Tiranë Qendër',
   segment: 'residential',
-  live_kw: 0.52,
-  today_kwh: 9.4,
-  month_kwh: 286.0,
-  prev_month_kwh: 251.0,
-  change_pct: 14.0,
-  predicted_month_kwh: 475.3,
-  predicted_bill: 6654,
+  live_kw: 0.38,
+  today_kwh: 7.2,
+  month_kwh: 248.0,
+  prev_month_kwh: 262.0,
+  change_pct: -5.3,
+  predicted_month_kwh: 412.0,
+  predicted_bill: 5768,
   currency: 'ALL',
-  co2_kg: 199.6,
-  risk_score: 12,
+  co2_kg: 173.0,
+  risk_score: 18,
   anomaly: false,
   recommendations: [
     { icon: 'bulb', title: 'Switch to LED lighting', detail: 'Replacing halogen bulbs can cut lighting energy up to 80%.', saving_kwh: 11 },
@@ -448,7 +417,7 @@ export async function askAssistant(
   try {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), 8000)
-    const res = await fetch(`${apiBase}/api/assistant`, {
+    const res = await fetch(`${getApiBase()}/api/assistant`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message, customer_id, lang }),
@@ -531,50 +500,6 @@ export function casesFromGeo(geo: GeoCollection): Case[] {
   }))
 }
 
-// ------------------------------------------------------------------- auth ---
-export interface AuthUser {
-  name: string
-  email: string
-  role: 'citizen' | 'inspector' | 'operator' | 'field_team'
-  customer_id: string | null
-}
-
-export interface AuthResult {
-  token: string
-  user: AuthUser
-}
-
-async function authPost(path: string, body: unknown): Promise<{ ok: true; data: AuthResult } | { ok: false; error: string }> {
-  try {
-    const res = await fetch(`${apiBase}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    })
-    const json = await res.json().catch(() => ({}))
-    if (res.ok) return { ok: true, data: json as AuthResult }
-    return { ok: false, error: (json as { detail?: string }).detail ?? 'Request failed' }
-  } catch {
-    return { ok: false, error: 'offline' }
-  }
-}
-
-export function signup(name: string, email: string, password: string, role: string) {
-  return authPost('/api/auth/signup', { name, email, password, role })
-}
-
-export function login(email: string, password: string) {
-  return authPost('/api/auth/login', { email, password })
-}
-
-export async function logout(token: string): Promise<void> {
-  try {
-    await fetch(`${apiBase}/api/auth/logout?token=${encodeURIComponent(token)}`, { method: 'POST' })
-  } catch {
-    /* ignore */
-  }
-}
-
 export async function createReport(payload: {
   type: string
   description: string
@@ -583,7 +508,7 @@ export async function createReport(payload: {
   media?: string[]
 }): Promise<Report | null> {
   try {
-    const res = await fetch(`${apiBase}/api/reports`, {
+    const res = await fetch(`${getApiBase()}/api/reports`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -599,6 +524,7 @@ export async function createReport(payload: {
     type: payload.type,
     description: payload.description,
     district: payload.district ?? null,
+    media: payload.media ?? [],
     status: 'new',
     assigned_to: null,
     created_at: new Date().toISOString(),
@@ -630,7 +556,7 @@ export async function flushReportQueue(): Promise<number> {
   const failed: QueuedReport[] = []
   for (const item of queue) {
     try {
-      const res = await fetch(`${apiBase}/api/reports`, {
+      const res = await fetch(`${getApiBase()}/api/reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(item.payload),
@@ -644,8 +570,26 @@ export async function flushReportQueue(): Promise<number> {
   return failed.length
 }
 
-export async function listReports(): Promise<Report[]> {
-  return (await tryFetch<Report[]>('/api/reports')) ?? []
+export async function listReports(status?: string): Promise<Report[]> {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+  return (await tryFetch<Report[]>(`/api/reports${qs}`)) ?? []
+}
+
+export async function updateReport(
+  id: string,
+  body: { status?: string; assigned_to?: string },
+): Promise<Report | null> {
+  try {
+    const res = await fetch(`${getApiBase()}/api/reports/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) return null
+    return (await res.json()) as Report
+  } catch {
+    return null
+  }
 }
 
 let lastOnline: boolean | null = null
@@ -654,7 +598,7 @@ let lastOnlineAt = 0
 export async function isOnline(): Promise<boolean> {
   const now = Date.now()
   if (lastOnline !== null && now - lastOnlineAt < 8000) return lastOnline
-  lastOnline = (await tryFetch('/api/health', 350)) !== null
+  lastOnline = (await tryFetch('/api/health', 3000)) !== null
   lastOnlineAt = now
   return lastOnline
 }
@@ -700,7 +644,7 @@ export async function flushQueueDetailed(): Promise<FlushQueueResult> {
         const { photosForSync } = await import('./inspectionEvidence')
         photoPayload = await photosForSync(item.photo_uris, 2)
       }
-      const res = await fetch(`${apiBase}/api/inspections`, {
+      const res = await fetch(`${getApiBase()}/api/inspections`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -715,7 +659,7 @@ export async function flushQueueDetailed(): Promise<FlushQueueResult> {
       })
       if (!res.ok) throw new Error(`POST HTTP ${res.status}`)
       const insp = await res.json()
-      const patch = await fetch(`${apiBase}/api/inspections/${insp.id}`, {
+      const patch = await fetch(`${getApiBase()}/api/inspections/${insp.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
