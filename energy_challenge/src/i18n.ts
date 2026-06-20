@@ -492,6 +492,31 @@ export const STRINGS = {
   op_act_investigate: { en: 'Investigate', sq: 'Hetо' },
   op_act_rebalance: { en: 'Rebalance', sq: 'Ribalanco' },
   op_review: { en: 'Review', sq: 'Shqyrto' },
+
+  // --- Field Team: AI fraud alert cards + field actions ---
+  ft_ai_alerts: { en: 'AI fraud alerts', sq: 'Alarme AI për mashtrim' },
+  ft_risk_score: { en: 'Risk score', sq: 'Skori i rrezikut' },
+  ft_why_flagged: { en: 'Why flagged', sq: 'Pse u sinjalizua' },
+  ft_consumption_12mo: { en: '12-month consumption', sq: 'Konsumi 12-mujor' },
+  ft_vs_history: { en: 'vs 3-mo avg', sq: 'vs mesatarja 3-mujore' },
+  ft_vs_peers: { en: 'vs similar homes', sq: 'vs shtëpi të ngjashme' },
+  ft_area_density: { en: 'nearby flagged cases', sq: 'raste afër të sinjalizuara' },
+  ft_start_inspection: { en: 'Start inspection', sq: 'Fillo inspektimin' },
+  ft_mark_fraud: { en: 'Mark as fraud', sq: 'Shëno si mashtrim' },
+  ft_mark_safe: { en: 'Mark as safe', sq: 'Shëno si i pastër' },
+  ft_verdict_fraud: { en: 'Fraud confirmed', sq: 'Mashtrim i konfirmuar' },
+  ft_verdict_safe: { en: 'False alarm', sq: 'Alarm i rremë' },
+  ft_logged_at: { en: 'Logged', sq: 'Regjistruar' },
+  ft_view_on_map: { en: 'View on map', sq: 'Shiko në hartë' },
+  ft_ind_drop: { en: 'Consumption drop', sq: 'Rënie konsumi' },
+  ft_ind_spike: { en: 'Consumption spike', sq: 'Rritje konsumi' },
+  ft_ind_night_load: { en: 'Night-time load', sq: 'Ngarkesë nate' },
+  ft_ind_zero_days: { en: 'Near-zero days', sq: 'Ditë afër zeros' },
+  ft_ind_flat: { en: 'Flat reading', sq: 'Lexim i sheshtë' },
+  ft_status_pending: { en: 'Pending', sq: 'Në pritje' },
+  ft_status_verified: { en: 'Verified fraud', sq: 'Mashtrim i verifikuar' },
+  ft_status_false: { en: 'False alarm', sq: 'Alarm i rremë' },
+  ft_high_precision: { en: 'High-precision alerts', sq: 'Alarme me precizion të lartë' },
 } as const
 
 export type Key = keyof typeof STRINGS

@@ -44,11 +44,13 @@ import {
   Pill,
   ScreenHeader,
   SectionHeader,
+  SkeletonCard,
 } from './ui'
 import RouteTimelinePanel from './RouteTimelinePanel'
 import EvidenceCapture from './EvidenceCapture'
 import FieldTeamHeroPanel from './FieldTeamHeroPanel'
-import ImpactPitchPanel from './ImpactPitchPanel'
+import { FieldAlertCard } from './FieldAlertCard'
+import { SwipeableRow, InspectionSheet, QuickActionsMenu } from './FieldInteractions'
 import type { CapturedPhoto, GpsStamp } from './inspectionEvidence'
 
 type Tab = 'home' | 'tasks' | 'inspect' | 'route' | 'sync'
@@ -90,9 +92,17 @@ export default function FieldTeamMain({
 
   const [syncFailed, setSyncFailed] = useState(0)
   const [notifBadge, setNotifBadge] = useState(0)
+  const [sheetTask, setSheetTask] = useState<FieldTask | null>(null)
+  const [qaTask, setQaTask] = useState<FieldTask | null>(null)
+  const [loaded, setLoaded] = useState(false)
+  const openMaps = (task: FieldTask) => {
+    H.tap()
+    Linking.openURL(`https://www.openstreetmap.org/?mlat=${task.lat}&mlon=${task.lon}#map=17/${task.lat}/${task.lon}`).catch(() => {})
+  }
 
   const load = useCallback(async () => {
     setTasks(await getFieldTasks())
+    setLoaded(true)
     const queue = await getFieldQueue()
     setQueueLen(queue.length)
     setSyncFailed(countQueueByStatus(queue).failed)
@@ -113,6 +123,22 @@ export default function FieldTeamMain({
     await saveFieldTasks(next)
     if (selected?.id === id) setSelected({ ...selected, ...patch })
     H.tap()
+  }
+
+  /** On-site verdict on an AI fraud alert — records verdict + timestamp, queues a report. */
+  const setVerdict = async (id: string, verdict: 'fraud' | 'safe') => {
+    const task = tasks.find((x) => x.id === id)
+    if (!task?.fraud) return
+    verdict === 'fraud' ? H.warn() : H.success()
+    const at = new Date().toLocaleString()
+    const next = tasks.map((x) =>
+      x.id === id ? { ...x, status: 'completed' as const, fraud: { ...x.fraud!, verdict, verdictAt: at } } : x,
+    )
+    setTasks(next)
+    await saveFieldTasks(next)
+    if (selected?.id === id) setSelected(next.find((x) => x.id === id) ?? null)
+    await enqueueFieldUpload({ taskId: id, kind: 'report', label: `verdict:${verdict}` })
+    setQueueLen((await getFieldQueue()).length)
   }
 
   const onRefresh = async () => {
@@ -145,7 +171,24 @@ export default function FieldTeamMain({
         {tab === 'home' ? (
           <HomeTab t={t} lang={lang} setLang={setLang} session={session} tasks={tasks} agenda={agenda} online={online} onSwitchRole={onSwitchRole} onLogout={onLogout} refreshing={refreshing} onRefresh={onRefresh} onOpenTask={(id) => { setSelected(tasks.find((x) => x.id === id) ?? null); setTab('tasks') }} />
         ) : tab === 'tasks' ? (
-          <TasksTab t={t} tasks={tasks} selected={selected} setSelected={setSelected} onUpdate={updateTask} refreshing={refreshing} onRefresh={onRefresh} />
+          <TasksTab
+            t={t}
+            lang={lang}
+            online={online}
+            loaded={loaded}
+            tasks={tasks}
+            selected={selected}
+            setSelected={setSelected}
+            onUpdate={updateTask}
+            onVerdict={setVerdict}
+            onStartInspect={(task) => { setSelected(task); setTab('inspect') }}
+            onOpenSheet={(task) => { H.tap(); setSheetTask(task) }}
+            onLongPressTask={(task) => { H.warn(); setQaTask(task) }}
+            onMarkReviewed={(task) => { void updateTask(task.id, { status: 'completed' }) }}
+            onMap={(task) => { H.tap(); Linking.openURL(`https://www.openstreetmap.org/?mlat=${task.lat}&mlon=${task.lon}#map=17/${task.lat}/${task.lon}`).catch(() => {}) }}
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+          />
         ) : tab === 'inspect' ? (
           <InspectTab
             t={t}
@@ -165,6 +208,26 @@ export default function FieldTeamMain({
               setQueueLen((await getFieldQueue()).length)
               H.success()
             }}
+            onReportFault={async (label) => {
+              const target = selected ?? tasks.find((x) => x.status === 'in_progress') ?? tasks[0]
+              if (!target) return
+              H.warn()
+              await enqueueFieldUpload({ taskId: target.id, kind: 'report', label })
+              setQueueLen((await getFieldQueue()).length)
+            }}
+            onComplete={async (taskId, inspectionNotes) => {
+              const patch: Partial<FieldTask> = { status: 'completed', photos: capturedPhotos.length }
+              if (inspectionNotes.trim()) patch.notes = inspectionNotes.trim()
+              await updateTask(taskId, patch)
+              await enqueueFieldUpload({ taskId, kind: 'report', label: 'inspection_closure' })
+              setQueueLen((await getFieldQueue()).length)
+              H.success()
+              setNotes('')
+              setChecklist([false, false, false, false])
+              setCapturedPhotos([])
+              setGps(null)
+              setTab('tasks')
+            }}
           />
         ) : tab === 'route' ? (
           <RouteTab t={t} tasks={tasks} routeStops={routeStops} onSelect={(id) => { const task = tasks.find((x) => x.id === id); if (task) { setSelected(task); setTab('inspect') } }} refreshing={refreshing} onRefresh={onRefresh} />
@@ -173,6 +236,25 @@ export default function FieldTeamMain({
         )}
         <TabBar t={t} tab={tab} setTab={setTab} queueLen={queueLen} pending={pending} notifBadge={notifBadge} />
       </View>
+
+      <InspectionSheet
+        task={sheetTask}
+        lang={lang}
+        t={t}
+        onClose={() => setSheetTask(null)}
+        onStart={(id) => { void updateTask(id, { status: 'in_progress' }); setSelected(tasks.find((x) => x.id === id) ?? null); setTab('inspect') }}
+        onVerdict={(id, v) => { void setVerdict(id, v) }}
+        onAddPhoto={async (id) => { await enqueueFieldUpload({ taskId: id, kind: 'photo', label: 'sheet_photo.jpg' }); setQueueLen((await getFieldQueue()).length) }}
+      />
+
+      <QuickActionsMenu
+        task={qaTask}
+        t={t}
+        onClose={() => setQaTask(null)}
+        onStart={(id) => { void updateTask(id, { status: 'in_progress' }); setSelected(tasks.find((x) => x.id === id) ?? null); setTab('inspect') }}
+        onVerdict={(id, v) => { void setVerdict(id, v) }}
+        onMap={openMaps}
+      />
     </View>
   )
 }
@@ -252,9 +334,6 @@ function HomeTab({
           </Text>
         </GlassCard>
       </FadeSlide>
-      <FadeSlide delay={55} style={{ paddingHorizontal: 16, marginTop: 12 }}>
-        <ImpactPitchPanel lang={lang} compact accent={colors.violet} />
-      </FadeSlide>
       <FadeSlide delay={80} style={{ paddingHorizontal: 16, marginTop: 14 }}>
         <SectionHeader title={t('ft_agenda')} />
         {agenda.length ? agenda.slice(0, 5).map((item) => (
@@ -283,21 +362,79 @@ function HomeTab({
 }
 
 function TasksTab({
-  t, tasks, selected, setSelected, onUpdate, refreshing, onRefresh,
+  t, lang, online, loaded, tasks, selected, setSelected, onUpdate, onVerdict, onStartInspect, onOpenSheet, onLongPressTask, onMarkReviewed, onMap, refreshing, onRefresh,
 }: {
   t: (k: Key) => string
+  lang: Lang
+  online: boolean
+  loaded: boolean
   tasks: FieldTask[]
   selected: FieldTask | null
   setSelected: (t: FieldTask | null) => void
   onUpdate: (id: string, patch: Partial<FieldTask>) => void
+  onVerdict: (id: string, v: 'fraud' | 'safe') => void
+  onStartInspect: (task: FieldTask) => void
+  onOpenSheet: (task: FieldTask) => void
+  onLongPressTask: (task: FieldTask) => void
+  onMarkReviewed: (task: FieldTask) => void
+  onMap: (task: FieldTask) => void
   refreshing: boolean
   onRefresh: () => void
 }) {
+  const alerts = tasks.filter((x) => x.fraud)
+  const work = tasks.filter((x) => !x.fraud)
   return (
     <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 12 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.violet} />}>
       <ScreenHeader title={t('ft_tasks')} subtitle={`${tasks.length} ${t('ft_assigned').toLowerCase()}`} />
-      {tasks.map((task, i) => (
-        <FadeSlide key={task.id} delay={30 + i * 25}>
+
+      {!online && (
+        <View style={styles.offlineBanner}>
+          <Icon name="wifi-off" size={14} color={colors.high} />
+          <Text style={styles.offlineText}>
+            {lang === 'sq' ? 'Modaliteti offline — veprimet ruhen lokalisht' : 'Offline mode — actions saved locally'}
+          </Text>
+        </View>
+      )}
+
+      {!loaded && (
+        <View style={{ gap: 0 }}>
+          <SectionHeader title={t('ft_ai_alerts')} />
+          {[0, 1, 2].map((i) => <SkeletonCard key={i} />)}
+        </View>
+      )}
+
+      {/* AI fraud alerts — high-precision explainable cards */}
+      {loaded && alerts.length > 0 && (
+        <>
+          <SectionHeader title={t('ft_ai_alerts')} action={`${alerts.length}`} />
+          {alerts.map((task, i) => (
+            <FadeSlide key={task.id} delay={Math.min(20 + i * 30, 140)} style={{ marginBottom: 12 }}>
+              <SwipeableRow
+                rightLabel={t('ft_start_inspection')}
+                leftLabel={t('ft_mark_safe')}
+                disabled={!!task.fraud?.verdict}
+                onPress={() => onOpenSheet(task)}
+                onLongPress={() => onLongPressTask(task)}
+                onSwipeRight={() => onStartInspect(task)}
+                onSwipeLeft={() => onMarkReviewed(task)}
+              >
+                <FieldAlertCard
+                  task={task}
+                  lang={lang}
+                  t={t}
+                  onStart={() => { H.tap(); onStartInspect(task) }}
+                  onVerdict={(v) => onVerdict(task.id, v)}
+                  onMap={() => onMap(task)}
+                />
+              </SwipeableRow>
+            </FadeSlide>
+          ))}
+        </>
+      )}
+
+      {loaded && <SectionHeader title={t('ft_work_orders')} style={{ marginTop: alerts.length ? 8 : 0 }} />}
+      {loaded && work.map((task, i) => (
+        <FadeSlide key={task.id} delay={Math.min(30 + i * 25, 160)}>
           <Pressable onPress={() => { H.tap(); setSelected(task) }}>
             <TaskCard t={t} task={task} active={selected?.id === task.id} />
           </Pressable>
@@ -356,6 +493,8 @@ function InspectTab({
   checklist,
   setChecklist,
   onUpload,
+  onReportFault,
+  onComplete,
 }: {
   t: (k: Key) => string
   lang: Lang
@@ -369,9 +508,14 @@ function InspectTab({
   checklist: boolean[]
   setChecklist: (v: boolean[]) => void
   onUpload: (label: string, uri?: string) => void
+  onReportFault: (label: string) => void
+  onComplete: (taskId: string, notes: string) => void
 }) {
   const sq = lang === 'sq'
   const items = [t('ft_check_visual'), t('ft_check_safety'), t('ft_check_measurements'), t('ft_check_photos')]
+  const checkedCount = checklist.filter(Boolean).length
+  const allChecked = checkedCount === items.length
+  const [faultMsg, setFaultMsg] = useState('')
   if (!task) {
     return (
       <View style={styles.center}>
@@ -387,7 +531,7 @@ function InspectTab({
         <Text style={{ color: colors.muted, fontSize: 12 }}>{task.location}</Text>
         <TextInput value={notes} onChangeText={setNotes} placeholder={t('ft_add_notes')} placeholderTextColor={colors.muted2} multiline style={[styles.input, { minHeight: 80, marginTop: 12 }]} />
       </GlassCard>
-      <SectionHeader title={t('ft_checklist')} />
+      <SectionHeader title={t('ft_checklist')} action={`${checkedCount}/${items.length}`} />
       {items.map((label, i) => (
         <Pressable key={label} onPress={() => { H.tap(); const c = [...checklist]; c[i] = !c[i]; setChecklist(c) }}>
           <GlassCard style={{ marginBottom: 8 }}>
@@ -429,11 +573,37 @@ function InspectTab({
       </Text>
       <SectionHeader title={t('ft_report_fault')} />
       {[t('ft_report_fault'), t('ft_report_hazard'), t('ft_emergency')].map((label) => (
-        <Pressable key={label} onPress={() => { H.warn(); onUpload(label) }} style={{ marginBottom: 8 }}>
-          <GlassCard><Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text></GlassCard>
+        <Pressable key={label} onPress={() => { setFaultMsg(label); onReportFault(label) }} style={{ marginBottom: 8 }}>
+          <GlassCard>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
+              <Icon name="alert-triangle" size={15} color={colors.high} />
+            </View>
+          </GlassCard>
         </Pressable>
       ))}
-      <GlowButton label={t('ft_closure')} onPress={() => H.success()} colorsArr={gradients.success} />
+      {faultMsg ? (
+        <Text style={{ color: colors.low, fontSize: 12, fontWeight: '700', textAlign: 'center' }}>
+          ✓ {faultMsg} — {sq ? 'në radhë për sinkronizim' : 'queued for sync'}
+        </Text>
+      ) : null}
+
+      {!allChecked ? (
+        <Text style={{ color: colors.muted2, fontSize: 12, textAlign: 'center', marginTop: 4 }}>
+          {sq ? `Plotëso listën (${checkedCount}/${items.length}) për ta mbyllur` : `Complete the checklist (${checkedCount}/${items.length}) to close`}
+        </Text>
+      ) : null}
+      <GlowButton
+        label={t('ft_closure')}
+        onPress={() => onComplete(task.id, notes)}
+        disabled={!allChecked || task.status === 'completed'}
+        colorsArr={gradients.success}
+      />
+      {task.status === 'completed' ? (
+        <Text style={{ color: colors.low, fontSize: 12.5, fontWeight: '700', textAlign: 'center' }}>
+          ✓ {t('status_completed')}
+        </Text>
+      ) : null}
     </ScrollView>
   )
 }
@@ -587,5 +757,7 @@ const styles = StyleSheet.create({
   gearBtn: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
   cardTitle: { color: colors.text, fontWeight: '800', fontSize: 16, marginBottom: 8 },
   statBox: { flex: 1, backgroundColor: colors.surfaceSoft, borderRadius: radius.lg, padding: 14, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
+  offlineBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 13, paddingVertical: 10, borderRadius: radius.md, backgroundColor: colors.high + '14', borderWidth: 1, borderColor: colors.high + '33' },
+  offlineText: { color: colors.high, fontSize: 12, fontWeight: '700', flex: 1 },
   input: { backgroundColor: colors.surfaceSoft, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12, color: colors.text, fontSize: 14 },
 })

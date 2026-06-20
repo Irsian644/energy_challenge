@@ -94,7 +94,6 @@ import {
 } from './ui'
 
 import InspectorHeroPanel from './InspectorHeroPanel'
-import ImpactPitchPanel from './ImpactPitchPanel'
 import RouteTimelinePanel from './RouteTimelinePanel'
 import CaseLocationMap from './CaseLocationMap'
 import AIIntelligenceCard from './AIIntelligenceCard'
@@ -593,10 +592,6 @@ function CaseList({
                 )}
               </View>
             </GlassCard>
-
-            <View style={{ marginBottom: 12 }}>
-              <ImpactPitchPanel lang={lang} accent={colors.pink} />
-            </View>
 
             {inspectQueue.length > 0 && (
               <View style={{ marginBottom: 12 }}>

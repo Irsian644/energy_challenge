@@ -27,7 +27,6 @@ import { roleAppImport, ROLE_META } from './roles'
 import { isExpoGo, isPhysicalDevice } from './expoGo'
 import { colors, gradients, radius, shadow } from './theme'
 import BootSplash from './BootSplash'
-import ImpactPitchPanel from './ImpactPitchPanel'
 import { FadeSlide, FloatingBubble, GlassCard, GlowButton, GlowRing, Icon } from './ui'
 
 const CitizenApp = lazy(() => import('./CitizenApp'))
@@ -68,7 +67,8 @@ function Root({ boot }: { boot: BootState }) {
 
   useEffect(() => {
     if (!boot) return
-    if (boot.role) setRoleState(boot.role)
+    // Always open on the role picker (don't auto-restore the last role); a saved
+    // session is still kept so re-picking that role skips the login screen.
     setSessionState(boot.session)
     if (!boot.onboardingDone) setOnboardingDone(false)
   }, [boot])
@@ -430,10 +430,6 @@ function RoleSelect({
           <Text style={{ color: colors.muted, marginTop: 4, fontSize: 13, fontWeight: '600' }}>{t('pitch_tagline')}</Text>
           <Text style={{ color: colors.muted2, marginTop: 6, fontSize: 14 }}>{t('choose_role')}</Text>
         </View>
-
-        <FadeSlide delay={40} style={{ marginBottom: 18 }}>
-          <ImpactPitchPanel lang={lang} compact accent={colors.accent} />
-        </FadeSlide>
 
         {cards.map((card, idx) => {
           const meta = ROLE_META[card.role]

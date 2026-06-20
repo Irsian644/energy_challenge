@@ -6,6 +6,22 @@ import { setSyncMeta, type SyncItemStatus } from './offlineSync'
 
 export type TaskStatus = 'pending' | 'accepted' | 'in_progress' | 'completed' | 'rejected'
 
+/** AI fraud-case intelligence attached to investigation tasks (explainable). */
+export interface FraudIntel {
+  customerId: string // e.g. ALB-EE-10239
+  riskScore: number // 0.00–1.00
+  /** Last 12 months of metered kWh (oldest → newest). */
+  kwh12mo: number[]
+  changePct: number // recent vs prior 3-month average (negative = drop)
+  vsPeersPct: number // vs similar households same area (negative = lower)
+  anomaly: { en: string; sq: string } // AI reasoning, plain language
+  indicators: ('drop' | 'spike' | 'night_load' | 'zero_days' | 'flat')[]
+  areaDensity: number // nearby flagged cases (location intelligence)
+  /** Inspector verdict, set on-site. */
+  verdict?: 'fraud' | 'safe'
+  verdictAt?: string
+}
+
 export interface FieldTask {
   id: string
   caseId?: string
@@ -21,6 +37,8 @@ export interface FieldTask {
   assignedBy: string
   notes: string
   photos: number
+  /** Present on AI-flagged fraud investigations. */
+  fraud?: FraudIntel
 }
 
 export interface FieldMessage {
@@ -97,9 +115,9 @@ export const SEED_TASKS: FieldTask[] = [
   {
     id: 'TSK-304',
     caseId: 'ALB-100512',
-    title: 'Meter bypass investigation — ALB-100512',
+    title: 'Meter bypass investigation',
     type: 'fault_report',
-    location: 'Tiranë Qendër sector 4',
+    location: 'Rruga e Durrësit, Tiranë · Unit 4',
     district: 'Tiranë Qendër',
     lat: 41.3275,
     lon: 19.8189,
@@ -109,6 +127,77 @@ export const SEED_TASKS: FieldTask[] = [
     assignedBy: 'Fraud Operations',
     notes: 'Citizen report follow-up. Capture evidence if confirmed.',
     photos: 0,
+    fraud: {
+      customerId: 'ALB-EE-10512',
+      riskScore: 0.91,
+      kwh12mo: [312, 298, 305, 330, 318, 309, 295, 288, 120, 96, 88, 84],
+      changePct: -72,
+      vsPeersPct: -55,
+      anomaly: {
+        en: '72% drop in consumption vs last 3-month average + 55% lower than similar households in the same area. Pattern consistent with meter bypass.',
+        sq: 'Rënie 72% e konsumit krahasuar me 3-mujorin e fundit + 55% më pak se familjet e ngjashme në zonë. Përputhet me bypass të matësit.',
+      },
+      indicators: ['drop', 'flat'],
+      areaDensity: 4,
+    },
+  },
+  {
+    id: 'TSK-305',
+    caseId: 'ALB-100731',
+    title: 'Abnormal night load — illegal connection',
+    type: 'fault_report',
+    location: 'Yzberisht, Tiranë · Block 7',
+    district: 'Tiranë Qendër',
+    lat: 41.317,
+    lon: 19.78,
+    status: 'pending',
+    priority: 'critical',
+    due: '2026-06-21',
+    assignedBy: 'Fraud Operations',
+    notes: 'Sustained 02:00–05:00 load with no daytime increase. Suspect downstream tap.',
+    photos: 0,
+    fraud: {
+      customerId: 'ALB-EE-10731',
+      riskScore: 0.84,
+      kwh12mo: [180, 175, 190, 210, 235, 268, 290, 365, 410, 455, 520, 560],
+      changePct: 118,
+      vsPeersPct: 162,
+      anomaly: {
+        en: '118% spike vs prior quarter and 162% above peer households. Consumption concentrated 02:00–05:00 — typical of an illegal connection.',
+        sq: 'Rritje 118% nga tremujori i kaluar dhe 162% mbi familjet e ngjashme. Konsumi i përqendruar 02:00–05:00 — tipik i një lidhjeje ilegale.',
+      },
+      indicators: ['spike', 'night_load'],
+      areaDensity: 6,
+    },
+  },
+  {
+    id: 'TSK-306',
+    caseId: 'ALB-100298',
+    title: 'Stuck meter verification',
+    type: 'fault_report',
+    location: 'Kombinat · Rr. Ferit Xhajko, Unit 12',
+    district: 'Kombinat',
+    lat: 41.3045,
+    lon: 19.7765,
+    status: 'pending',
+    priority: 'medium',
+    due: '2026-06-23',
+    assignedBy: 'Fraud Operations',
+    notes: 'Reading frozen ~3 months. Verify meter integrity vs tampering.',
+    photos: 0,
+    fraud: {
+      customerId: 'ALB-EE-10298',
+      riskScore: 0.63,
+      kwh12mo: [142, 150, 138, 145, 152, 149, 60, 60, 60, 60, 60, 60],
+      changePct: -60,
+      vsPeersPct: -48,
+      anomaly: {
+        en: 'Reading flat at 60 kWh for 6 months after a stable history. Near-constant value suggests a stuck or tampered meter.',
+        sq: 'Leximi i sheshtë në 60 kWh për 6 muaj pas një historiku stabil. Vlera pothuajse konstante sugjeron matës të bllokuar ose të manipuluar.',
+      },
+      indicators: ['flat', 'zero_days'],
+      areaDensity: 3,
+    },
   },
 ]
 
@@ -230,6 +319,14 @@ export function tasksToRouteStops(tasks: FieldTask[]) {
       lon: t.lon,
       risk_score: t.priority === 'critical' ? 90 : t.priority === 'high' ? 75 : t.priority === 'medium' ? 55 : 35,
     }))
+}
+
+/** Risk-score band → semantic level for color-coding alert cards. */
+export function riskLevel(score: number): 'critical' | 'high' | 'medium' | 'low' {
+  if (score >= 0.8) return 'critical'
+  if (score >= 0.6) return 'high'
+  if (score >= 0.4) return 'medium'
+  return 'low'
 }
 
 export function countQueueByStatus(queue: PendingUpload[]) {

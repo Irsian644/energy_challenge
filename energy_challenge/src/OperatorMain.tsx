@@ -67,7 +67,6 @@ import {
 } from './OperatorComponents'
 import { mapHead, mapScriptTail } from './mapHtml'
 import MapWebView from './MapWebView'
-import ImpactPitchPanel from './ImpactPitchPanel'
 import * as H from './haptics'
 import { timeGreeting } from './humanize'
 import { useThemeSafe } from './ThemeContext'
@@ -419,10 +418,6 @@ function HomeTab({
           </GlassCard>
         </FadeSlide>
       )}
-
-      <FadeSlide delay={190} style={{ paddingHorizontal: 16, marginTop: 14 }}>
-        <ImpactPitchPanel lang={lang} compact accent={colors.accent} />
-      </FadeSlide>
     </ScrollView>
   )
 }
