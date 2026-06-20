@@ -23,7 +23,6 @@ import {
 } from 'react-native-safe-area-context'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { StatusBar } from 'expo-status-bar'
-import { BlurView } from 'expo-blur'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   enqueue,
@@ -64,11 +63,12 @@ import {
 import * as H from './src/haptics'
 import CitizenApp from './src/CitizenApp'
 import { makeT, type Key, type Lang } from './src/i18n'
-import { bandColor, bandFor, bandGradient, colors, gradients } from './src/theme'
+import { bandColor, bandFor, bandGradient, colors, gradients, radius, shadow } from './src/theme'
 import {
   AnimatedBar,
   Chip,
   CountUp,
+  EmptyState,
   FadeSlide,
   GlassCard,
   GlowButton,
@@ -76,6 +76,8 @@ import {
   type IconName,
   Pill,
   RiskRing,
+  SectionHeader,
+  SkeletonCard,
   Sparkline,
 } from './src/ui'
 
@@ -503,11 +505,15 @@ function Main({
             onLogout={onLogout}
           />
         ) : loading ? (
-          <View style={styles.center}>
-            <ActivityIndicator color={colors.cyan} size="large" />
-            <Text style={{ color: colors.muted, marginTop: 14, letterSpacing: 2 }}>
-              VOLTGUARD
-            </Text>
+          <View style={{ flex: 1, paddingTop: 28 }}>
+            <View style={{ paddingHorizontal: 16, gap: 10 }}>
+              <Text style={{ color: colors.muted, letterSpacing: 2, fontWeight: '700', fontSize: 12, marginBottom: 6 }}>
+                VOLTGUARD
+              </Text>
+            </View>
+            {[0, 1, 2, 3, 4].map((i) => (
+              <SkeletonCard key={i} />
+            ))}
           </View>
         ) : (
           <>
@@ -651,7 +657,7 @@ function CaseList({
       <View style={styles.hero}>
         <Grid3D total={48} highCount={Math.max(6, high)} />
         <LinearGradient
-          colors={['transparent', 'rgba(232,241,236,0.5)', colors.bg]}
+          colors={['transparent', 'rgba(244,246,244,0.55)', colors.bg]}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
@@ -762,17 +768,14 @@ function CaseList({
         />
       </ScrollView>
 
-      <View style={{ paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-        <Text style={styles.sectionTitle}>{t('flagged_cases')}</Text>
-        <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 4 }}>
-          {filtered.length} {t('results')}
-        </Text>
-      </View>
+      <SectionHeader
+        title={t('flagged_cases')}
+        action={`${filtered.length} ${t('results')}`}
+        style={{ paddingHorizontal: 16, marginTop: 20, marginBottom: 2 }}
+      />
 
       {filtered.length === 0 && (
-        <Text style={{ color: colors.muted, paddingHorizontal: 16, marginTop: 16 }}>
-          {t('no_results')}
-        </Text>
+        <EmptyState icon="search" title={t('no_results')} />
       )}
 
       {filtered.map((c, i) => {
@@ -945,7 +948,7 @@ function CaseDetail({
                   {(f.contribution * 100).toFixed(0)}%
                 </Text>
               </View>
-              <AnimatedBar value={f.contribution} delay={300 + i * 120} />
+              <AnimatedBar value={f.contribution} delay={300 + i * 120} color={bandColor[band]} />
             </View>
           ))}
           <Detail label={t('fraud_prob')} value={`${(c.fraud_probability * 100).toFixed(0)}%`} />
@@ -1354,12 +1357,14 @@ function InsightsScreen({
                 <Text style={{ color: colors.text, fontSize: 13 }}>{r.district}</Text>
                 <Text style={{ color: colors.muted, fontSize: 12 }}>{Math.round(r.avg_risk)}</Text>
               </View>
-              <View style={{ height: 7, backgroundColor: colors.bg3, borderRadius: 999, marginTop: 5, overflow: 'hidden' }}>
-                <LinearGradient
-                  colors={gradients.danger}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={{ height: '100%', width: `${(r.avg_risk / maxRegion) * 100}%`, borderRadius: 999 }}
+              <View style={{ height: 8, backgroundColor: colors.bg3, borderRadius: 999, marginTop: 5, overflow: 'hidden' }}>
+                <View
+                  style={{
+                    height: '100%',
+                    width: `${(r.avg_risk / maxRegion) * 100}%`,
+                    borderRadius: 999,
+                    backgroundColor: bandColor[bandFor(r.avg_risk)],
+                  }}
                 />
               </View>
             </View>
@@ -1570,14 +1575,12 @@ function TabBar({
   ]
   return (
     <View style={styles.tabWrap}>
-      <BlurView intensity={40} tint="light" style={styles.tabBar}>
+      <View style={styles.tabBar}>
         {items.map((it) => {
           const active = tab === it.key
           return (
             <TouchableOpacity key={it.key} style={styles.tab} onPress={() => setTab(it.key)} activeOpacity={0.8}>
-              {active && (
-                <LinearGradient colors={gradients.blue} style={styles.tabActiveGlow} />
-              )}
+              {active && <View style={[styles.tabActiveGlow, { backgroundColor: colors.accent }]} />}
               <Icon name={it.icon} size={20} color={active ? colors.accent : colors.muted2} />
               <Text style={{ fontSize: 10.5, color: active ? colors.accent : colors.muted2, fontWeight: '700' }}>
                 {t(it.key)}
@@ -1590,7 +1593,7 @@ function TabBar({
             </TouchableOpacity>
           )
         })}
-      </BlurView>
+      </View>
     </View>
   )
 }
@@ -1607,19 +1610,19 @@ function Detail({ label, value, last }: { label: string; value: string; last?: b
 const styles = StyleSheet.create({
   app: { flex: 1 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  roleIcon: { width: 60, height: 60, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  roleIcon: { width: 60, height: 60, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
   authInput: {
-    backgroundColor: 'rgba(255,255,255,0.6)',
+    backgroundColor: colors.surfaceSoft,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     color: colors.text,
     fontSize: 14,
     marginBottom: 12,
   },
-  hero: { height: 320, position: 'relative' },
+  hero: { height: 300, position: 'relative' },
   heroTop: {
     position: 'absolute',
     top: 12,
@@ -1634,10 +1637,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.accent,
-    shadowOpacity: 0.25,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
+    ...shadow.sm,
   },
   brand: { color: colors.text, fontSize: 17, fontWeight: '700', letterSpacing: 0.3 },
   brandSub: { color: colors.muted, fontSize: 10.5, maxWidth: 150 },
@@ -1651,62 +1651,64 @@ const styles = StyleSheet.create({
   heroSub: { color: colors.muted, fontSize: 12, marginTop: 3, letterSpacing: 1 },
   langToggle: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 9,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
     padding: 3,
     gap: 3,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
   },
-  langBtn: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 6 },
-  langBtnActive: { backgroundColor: colors.cyan },
+  langBtn: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 7 },
+  langBtnActive: { backgroundColor: colors.accent },
   gearBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.sm,
   },
-  kpiRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginTop: -6 },
+  kpiRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginTop: -10 },
   sectionTitle: { color: colors.text, fontSize: 19, fontWeight: '700', marginTop: 18, letterSpacing: 0.2 },
   searchBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(255,255,255,0.8)',
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderRadius: 18,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
     paddingHorizontal: 16,
     paddingVertical: 4,
+    ...shadow.sm,
   },
-  searchInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 11 },
+  searchInput: { flex: 1, color: colors.text, fontSize: 14, paddingVertical: 12 },
   scoreBubble: {
     width: 52,
     height: 52,
-    borderRadius: 16,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
   scoreBubbleText: { color: '#ffffff', fontWeight: '700', fontSize: 19 },
-  caseName: { color: colors.text, fontSize: 16, fontWeight: '800' },
+  caseName: { color: colors.text, fontSize: 16, fontWeight: '700' },
   caseMeta: { color: colors.muted, fontSize: 12, marginTop: 2 },
-  cardTitle: { color: colors.text, fontSize: 14, fontWeight: '800', marginBottom: 12, letterSpacing: 0.2 },
+  cardTitle: { color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 12, letterSpacing: 0.2 },
   detailRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(22,42,36,0.08)',
+    borderBottomColor: colors.border,
   },
   input: {
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: radius.md,
     padding: 14,
     color: colors.text,
     minHeight: 80,
@@ -1717,9 +1719,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: radius.md,
     padding: 14,
   },
   radio: {
@@ -1743,26 +1745,22 @@ const styles = StyleSheet.create({
     bottom: 24,
     left: 16,
     right: 16,
-    shadowColor: '#16291f',
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 8,
+    ...shadow.lg,
   },
   tabBar: {
     flexDirection: 'row',
-    borderRadius: 26,
+    borderRadius: radius.xxl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.7)',
+    borderColor: colors.border,
     paddingVertical: 12,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.surface,
   },
   tab: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 2 },
   tabActiveGlow: {
     position: 'absolute',
     top: -12,
-    width: 42,
+    width: 36,
     height: 4,
     borderRadius: 4,
   },

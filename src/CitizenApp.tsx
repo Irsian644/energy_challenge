@@ -13,7 +13,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native'
-import { BlurView } from 'expo-blur'
 import { LinearGradient } from 'expo-linear-gradient'
 import {
   askAssistant,
@@ -30,7 +29,7 @@ import {
 import * as H from './haptics'
 import { notifyAlert } from './notify'
 import { makeT, type Key, type Lang } from './i18n'
-import { colors, gradients } from './theme'
+import { colors, gradients, radius, shadow } from './theme'
 import { CountUp, FadeSlide, GlassCard, GlowButton, Icon, type IconName, Pill } from './ui'
 
 type CTab = 'home' | 'usage' | 'assistant' | 'report'
@@ -391,8 +390,8 @@ function AssistantScreen({ t, lang, ov }: { t: (k: Key) => string; lang: Lang; o
             style={[
               styles.bubble,
               m.role === 'user'
-                ? { alignSelf: 'flex-end', backgroundColor: 'rgba(11,139,130,0.12)', borderColor: colors.accent + '55' }
-                : { alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.75)', borderColor: colors.glassBorder },
+                ? { alignSelf: 'flex-end', backgroundColor: colors.accentSoft, borderColor: colors.accent + '33' }
+                : { alignSelf: 'flex-start', backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
             <Text style={{ color: colors.text, fontSize: 14, lineHeight: 20 }}>{m.text}</Text>
@@ -577,18 +576,18 @@ function CTabBar({ t, tab, setTab }: { t: (k: Key) => string; tab: CTab; setTab:
   ]
   return (
     <View style={styles.tabWrap}>
-      <BlurView intensity={40} tint="light" style={styles.tabBar}>
+      <View style={styles.tabBar}>
         {items.map((it) => {
           const active = tab === it.key
           return (
             <TouchableOpacity key={it.key} style={styles.tab} onPress={() => setTab(it.key)} activeOpacity={0.8}>
-              {active && <LinearGradient colors={gradients.blue} style={styles.tabGlow} />}
+              {active && <View style={[styles.tabGlow, { backgroundColor: colors.accent }]} />}
               <Icon name={it.icon} size={20} color={active ? colors.accent : colors.muted2} />
               <Text style={{ fontSize: 10.5, color: active ? colors.accent : colors.muted2, fontWeight: '700' }}>{t(it.label)}</Text>
             </TouchableOpacity>
           )
         })}
-      </BlurView>
+      </View>
     </View>
   )
 }
@@ -608,27 +607,28 @@ const styles = StyleSheet.create({
   headerSub: { color: colors.muted, fontSize: 12, marginTop: 2 },
   langToggle: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderRadius: 9,
+    backgroundColor: colors.surface,
+    borderRadius: 10,
     padding: 3,
     gap: 3,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
   },
-  langBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 },
-  langBtnActive: { backgroundColor: colors.cyan },
+  langBtn: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 7 },
+  langBtnActive: { backgroundColor: colors.accent },
   gearBtn: {
     width: 34,
     height: 34,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.7)',
+    borderRadius: 12,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
+    ...shadow.sm,
   },
   cardLabel: { color: colors.muted, fontSize: 12, fontWeight: '600' },
-  cardTitle: { color: colors.text, fontSize: 14, fontWeight: '800', marginBottom: 12 },
+  cardTitle: { color: colors.text, fontSize: 14, fontWeight: '700', marginBottom: 12 },
   bigNum: { color: colors.accent, fontSize: 40, fontWeight: '700' },
   midNum: { fontSize: 26, fontWeight: '700', marginTop: 4 },
   liveOrb: {
@@ -637,35 +637,32 @@ const styles = StyleSheet.create({
     borderRadius: 32,
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: colors.low,
-    shadowOpacity: 0.25,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 6 },
+    ...shadow.sm,
   },
   kpiRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 16, marginTop: 12 },
   tipRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderBottomWidth: 1,
-    borderBottomColor: 'rgba(22,42,36,0.08)',
+    borderBottomColor: colors.border,
   },
-  periodBtn: { paddingVertical: 11, borderRadius: 14, alignItems: 'center' },
-  periodIdle: { backgroundColor: colors.surfaceMuted, borderWidth: 1, borderColor: colors.glassBorder },
+  periodBtn: { paddingVertical: 11, borderRadius: radius.sm, alignItems: 'center' },
+  periodIdle: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   bubble: {
     maxWidth: '85%',
     padding: 12,
-    borderRadius: 16,
+    borderRadius: radius.md,
     borderWidth: 1,
   },
   suggestion: {
-    backgroundColor: 'rgba(11,139,130,0.08)',
+    backgroundColor: colors.accentSoft,
     borderWidth: 1,
-    borderColor: colors.cyan + '44',
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderColor: colors.accent + '33',
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
   },
   inputBar: {
     flexDirection: 'row',
@@ -674,32 +671,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderTopWidth: 1,
-    borderTopColor: colors.glassBorder,
+    borderTopColor: colors.border,
   },
   chatInput: {
     flex: 1,
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    borderRadius: 18,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
     paddingHorizontal: 16,
-    paddingVertical: 11,
+    paddingVertical: 12,
     color: colors.text,
   },
-  sendBtn: { width: 44, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  sendBtn: { width: 46, height: 46, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
   typeChip: {
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: radius.md,
     paddingHorizontal: 14,
     paddingVertical: 11,
   },
   reportInput: {
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: radius.md,
     padding: 14,
     color: colors.text,
     minHeight: 80,
@@ -708,9 +705,9 @@ const styles = StyleSheet.create({
   evidenceBtn: {
     marginTop: 10,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 18,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSoft,
+    borderRadius: radius.md,
     padding: 14,
   },
   tabWrap: {
@@ -718,21 +715,17 @@ const styles = StyleSheet.create({
     bottom: 24,
     left: 16,
     right: 16,
-    shadowColor: '#16291f',
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 8,
+    ...shadow.lg,
   },
   tabBar: {
     flexDirection: 'row',
-    borderRadius: 26,
+    borderRadius: radius.xxl,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.7)',
+    borderColor: colors.border,
     paddingVertical: 12,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: colors.surface,
   },
   tab: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 2 },
-  tabGlow: { position: 'absolute', top: -12, width: 42, height: 4, borderRadius: 4 },
+  tabGlow: { position: 'absolute', top: -12, width: 36, height: 4, borderRadius: 4 },
 })

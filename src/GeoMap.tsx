@@ -43,12 +43,12 @@ export default function GeoMap({
   const grid = [0.25, 0.5, 0.75]
 
   return (
-    <View style={{ borderRadius: 22, overflow: 'hidden' }}>
+    <View style={{ borderRadius: 24, overflow: 'hidden' }}>
       <Svg width={width} height={height}>
         <Defs>
           <RadialGradient id="bg" cx="50%" cy="40%" r="75%">
-            <Stop offset="0" stopColor="#E4EEF6" />
-            <Stop offset="1" stopColor="#E6EECB" />
+            <Stop offset="0" stopColor="#EAF3EF" />
+            <Stop offset="1" stopColor="#EEF2EA" />
           </RadialGradient>
           {(['critical', 'high', 'medium', 'low'] as const).map((b) => (
             <RadialGradient key={b} id={`g-${b}`} cx="50%" cy="50%" r="50%">

@@ -8,17 +8,16 @@ import {
   View,
   type ViewStyle,
 } from 'react-native'
-import { BlurView } from 'expo-blur'
 import { LinearGradient } from 'expo-linear-gradient'
 import { Feather } from '@expo/vector-icons'
 import Svg, { Circle, Defs, LinearGradient as SvgGrad, Stop } from 'react-native-svg'
-import { bandColor, bandFor, bandGradient, colors, gradients } from './theme'
+import { bandColor, bandFor, bandGradient, bandSoft, colors, gradients, radius, shadow, space, type } from './theme'
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle)
 
 export type IconName = keyof typeof Feather.glyphMap
 
-/** Lightweight line icon (Feather, ~2px stroke) — matches the eco-tech reference. */
+/** Lightweight line icon (Feather, ~2px stroke) — matches the Upstream reference. */
 export function Icon({
   name,
   size = 20,
@@ -37,7 +36,7 @@ export function Icon({
 export function FadeSlide({
   children,
   delay = 0,
-  from = 18,
+  from = 14,
   style,
 }: {
   children: ReactNode
@@ -49,7 +48,7 @@ export function FadeSlide({
   useEffect(() => {
     Animated.timing(a, {
       toValue: 1,
-      duration: 520,
+      duration: 460,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
@@ -72,40 +71,33 @@ export function FadeSlide({
   )
 }
 
-/** Glassmorphic card with a soft glow border. */
+/**
+ * Premium solid card — soft off-white/white surface, large radius, gentle
+ * neutral shadow. (Named GlassCard for back-compat; `glow`/`intensity` are
+ * accepted but no longer render a colored glow — kept so callers don't break.)
+ */
 export function GlassCard({
   children,
   style,
-  glow = colors.accent,
-  intensity = 30,
+  glow,
+  intensity,
+  pad = space.xl,
 }: {
   children: ReactNode
   style?: ViewStyle
   glow?: string
   intensity?: number
+  pad?: number
 }) {
-  return (
-    <View
-      style={[
-        styles.glowWrap,
-        { shadowColor: glow },
-        style,
-      ]}
-    >
-      <BlurView intensity={intensity} tint="light" style={styles.glass}>
-        <LinearGradient
-          colors={gradients.glassTop}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-        <View style={{ padding: 18 }}>{children}</View>
-      </BlurView>
-    </View>
-  )
+  void glow
+  void intensity
+  return <View style={[styles.card, { padding: pad }, style]}>{children}</View>
 }
 
-/** Gradient button with a press-scale spring. */
+/** Plain alias for new code. */
+export const Card = GlassCard
+
+/** Primary gradient button with a press-scale spring. */
 export function GlowButton({
   label,
   onPress,
@@ -123,11 +115,11 @@ export function GlowButton({
 }) {
   const scale = useRef(new Animated.Value(1)).current
   const spring = (to: number) =>
-    Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 40, bounciness: 8 }).start()
+    Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 40, bounciness: 6 }).start()
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => spring(0.96)}
+      onPressIn={() => spring(0.97)}
       onPressOut={() => spring(1)}
       disabled={disabled}
       style={style}
@@ -137,7 +129,7 @@ export function GlowButton({
           colors={colorsArr}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={[styles.btn, { shadowColor: colorsArr[0], flexDirection: 'row', gap: 8 }]}
+          style={[styles.btn, { shadowColor: colorsArr[0] }]}
         >
           {icon && <Feather name={icon} size={17} color="#ffffff" />}
           <Text style={styles.btnText}>{label}</Text>
@@ -147,12 +139,39 @@ export function GlowButton({
   )
 }
 
-/** Selectable filter chip with active gradient state. */
+/** Secondary / outline button (soft surface, ink label). */
+export function SoftButton({
+  label,
+  onPress,
+  icon,
+  style,
+  color = colors.accent,
+}: {
+  label: string
+  onPress: () => void
+  icon?: IconName
+  style?: ViewStyle
+  color?: string
+}) {
+  const scale = useRef(new Animated.Value(1)).current
+  const spring = (to: number) =>
+    Animated.spring(scale, { toValue: to, useNativeDriver: true, speed: 40, bounciness: 6 }).start()
+  return (
+    <Pressable onPress={onPress} onPressIn={() => spring(0.97)} onPressOut={() => spring(1)} style={style}>
+      <Animated.View style={[styles.softBtn, { transform: [{ scale }] }]}>
+        {icon && <Feather name={icon} size={16} color={color} />}
+        <Text style={[styles.softBtnText, { color }]}>{label}</Text>
+      </Animated.View>
+    </Pressable>
+  )
+}
+
+/** Selectable filter chip — soft active state (teal tint), calm idle. */
 export function Chip({
   label,
   active,
   onPress,
-  grad = gradients.blue,
+  grad,
   icon,
 }: {
   label: string
@@ -161,25 +180,19 @@ export function Chip({
   grad?: readonly [string, string]
   icon?: IconName
 }) {
+  const tint = grad?.[0] ?? colors.accent
   if (active) {
     return (
-      <Pressable onPress={onPress}>
-        <LinearGradient
-          colors={grad}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.chip, icon ? styles.chipRow : null]}
-        >
-          {icon && <Feather name={icon} size={13} color="#ffffff" />}
-          <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 12 }}>{label}</Text>
-        </LinearGradient>
+      <Pressable onPress={onPress} style={[styles.chip, styles.chipRow, { backgroundColor: tint }]}>
+        {icon && <Feather name={icon} size={13} color="#ffffff" />}
+        <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: 12.5 }}>{label}</Text>
       </Pressable>
     )
   }
   return (
-    <Pressable onPress={onPress} style={[styles.chip, styles.chipIdle, icon ? styles.chipRow : null]}>
+    <Pressable onPress={onPress} style={[styles.chip, styles.chipIdle, styles.chipRow]}>
       {icon && <Feather name={icon} size={13} color={colors.muted} />}
-      <Text style={{ color: colors.muted, fontWeight: '700', fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 12.5 }}>{label}</Text>
     </Pressable>
   )
 }
@@ -202,7 +215,7 @@ export function CountUp({
     const id = a.addListener(({ value: v }) => setDisplay(v.toFixed(decimals)))
     Animated.timing(a, {
       toValue: value,
-      duration: 1100,
+      duration: 1000,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start()
@@ -211,6 +224,7 @@ export function CountUp({
   return <Text style={style}>{display}{suffix}</Text>
 }
 
+/** Soft status pill — tinted background, colored dot + label. */
 export function Pill({
   label,
   color,
@@ -221,71 +235,98 @@ export function Pill({
   bg?: string
 }) {
   return (
-    <View style={[styles.pill, { backgroundColor: bg ?? color + '22', borderColor: color + '55' }]}>
+    <View style={[styles.pill, { backgroundColor: bg ?? color + '1A' }]}>
       <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={{ color, fontWeight: '800', fontSize: 11, letterSpacing: 0.3 }}>{label}</Text>
+      <Text style={{ color, fontWeight: '700', fontSize: 11, letterSpacing: 0.2 }}>{label}</Text>
     </View>
   )
 }
 
-/** Explainability bar that animates its width and uses a gradient fill. */
-export function AnimatedBar({ value, delay = 0 }: { value: number; delay?: number }) {
+/** Section header row — title + optional trailing action ("View all"). */
+export function SectionHeader({
+  title,
+  action,
+  onAction,
+  style,
+}: {
+  title: string
+  action?: string
+  onAction?: () => void
+  style?: ViewStyle
+}) {
+  return (
+    <View style={[styles.sectionHeader, style]}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {action ? (
+        <Pressable onPress={onAction} hitSlop={8}>
+          <Text style={styles.sectionAction}>{action}</Text>
+        </Pressable>
+      ) : null}
+    </View>
+  )
+}
+
+/** Horizontal progress/contribution bar that animates its width. */
+export function AnimatedBar({
+  value,
+  delay = 0,
+  color = colors.accent,
+  scale = 130,
+}: {
+  value: number
+  delay?: number
+  color?: string
+  scale?: number
+}) {
   const w = useRef(new Animated.Value(0)).current
   useEffect(() => {
     Animated.timing(w, {
-      toValue: Math.min(100, value * 130),
-      duration: 900,
+      toValue: Math.min(100, value * scale),
+      duration: 800,
       delay,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start()
-  }, [value, delay, w])
+  }, [value, delay, w, scale])
   return (
     <View style={styles.barTrack}>
-      <Animated.View style={{ height: '100%', width: w.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }) }}>
-        <LinearGradient
-          colors={gradients.danger}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={{ flex: 1, borderRadius: 999 }}
-        />
-      </Animated.View>
+      <Animated.View
+        style={{
+          height: '100%',
+          borderRadius: radius.pill,
+          backgroundColor: color,
+          width: w.interpolate({ inputRange: [0, 100], outputRange: ['0%', '100%'] }),
+        }}
+      />
     </View>
   )
 }
 
-/** Animated circular risk gauge with gradient stroke + glow. */
+/** Clean donut/ring gauge — solid teal track, calm center label. */
 export function RiskRing({ score, size = 120 }: { score: number; size?: number }) {
   const band = bandFor(score)
-  const stroke = 11
+  const stroke = 12
   const r = (size - stroke) / 2
   const circ = 2 * Math.PI * r
   const progress = useRef(new Animated.Value(0)).current
   useEffect(() => {
     Animated.timing(progress, {
       toValue: score / 100,
-      duration: 1100,
+      duration: 1000,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     }).start()
   }, [score, progress])
   const offset = progress.interpolate({ inputRange: [0, 1], outputRange: [circ, 0] })
-  const [g0, g1] = bandGradient[band]
   return (
     <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
       <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
-        <Defs>
-          <SvgGrad id="rg" x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={g0} />
-            <Stop offset="1" stopColor={g1} />
-          </SvgGrad>
-        </Defs>
         <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.bg3} strokeWidth={stroke} fill="none" />
         <AnimatedCircle
           cx={size / 2}
           cy={size / 2}
           r={r}
-          stroke="url(#rg)"
+          stroke={bandColor[band]}
           strokeWidth={stroke}
           strokeLinecap="round"
           fill="none"
@@ -294,30 +335,88 @@ export function RiskRing({ score, size = 120 }: { score: number; size?: number }
         />
       </Svg>
       <View style={{ position: 'absolute', alignItems: 'center' }}>
-        <Text style={{ color: bandColor[band], fontSize: size * 0.3, fontWeight: '700' }}>
+        <Text style={{ color: colors.text, fontSize: size * 0.3, fontWeight: '700' }}>
           {Math.round(score)}
         </Text>
-        <Text style={{ color: colors.muted, fontSize: 10, letterSpacing: 1 }}>RISK</Text>
+        <Text style={{ color: colors.muted, fontSize: 10, letterSpacing: 1, fontWeight: '600' }}>RISK</Text>
       </View>
     </View>
   )
 }
 
-/** Glowing gradient sparkline made of vertical bars. */
+/**
+ * Multi-segment donut (like the reference "Projects Summary" ring).
+ * `segments` is a list of { value, color }. Renders a center label.
+ */
+export function Donut({
+  segments,
+  size = 120,
+  stroke = 16,
+  centerTop,
+  centerBottom,
+}: {
+  segments: { value: number; color: string }[]
+  size?: number
+  stroke?: number
+  centerTop?: string
+  centerBottom?: string
+}) {
+  const r = (size - stroke) / 2
+  const circ = 2 * Math.PI * r
+  const total = segments.reduce((s, x) => s + x.value, 0) || 1
+  let acc = 0
+  return (
+    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
+      <Svg width={size} height={size} style={{ transform: [{ rotate: '-90deg' }] }}>
+        <Circle cx={size / 2} cy={size / 2} r={r} stroke={colors.bg3} strokeWidth={stroke} fill="none" />
+        {segments.map((seg, i) => {
+          const frac = seg.value / total
+          const dash = frac * circ
+          const el = (
+            <Circle
+              key={i}
+              cx={size / 2}
+              cy={size / 2}
+              r={r}
+              stroke={seg.color}
+              strokeWidth={stroke}
+              strokeLinecap="butt"
+              fill="none"
+              strokeDasharray={`${dash} ${circ - dash}`}
+              strokeDashoffset={-acc}
+            />
+          )
+          acc += dash
+          return el
+        })}
+      </Svg>
+      {(centerTop || centerBottom) && (
+        <View style={{ position: 'absolute', alignItems: 'center' }}>
+          {centerTop ? <Text style={{ color: colors.text, fontSize: size * 0.26, fontWeight: '700' }}>{centerTop}</Text> : null}
+          {centerBottom ? <Text style={{ color: colors.muted, fontSize: 10, fontWeight: '600' }}>{centerBottom}</Text> : null}
+        </View>
+      )}
+    </View>
+  )
+}
+
+/** Soft sparkline — calm teal bars over a neutral baseline. */
 export function Sparkline({ data, height = 64 }: { data: number[]; height?: number }) {
   const max = Math.max(...data, 1)
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-end', height, gap: 1.5 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', height, gap: 3 }}>
       {data.map((v, i) => {
-        const h = Math.max(5, (v / max) * 100)
+        const h = Math.max(6, (v / max) * 100)
         const hot = v / max > 0.66
         return (
-          <LinearGradient
+          <View
             key={i}
-            colors={hot ? gradients.blue : ['#CBD9E8', '#E2ECDD']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 0, y: 1 }}
-            style={{ flex: 1, height: `${h}%`, borderRadius: 2, opacity: 0.45 + (v / max) * 0.55 }}
+            style={{
+              flex: 1,
+              height: `${h}%`,
+              borderRadius: 4,
+              backgroundColor: hot ? colors.accent : colors.accentSoft,
+            }}
           />
         )
       })}
@@ -325,46 +424,121 @@ export function Sparkline({ data, height = 64 }: { data: number[]; height?: numb
   )
 }
 
+/** Empty state — soft icon medallion, title + hint. */
+export function EmptyState({
+  icon = 'inbox',
+  title,
+  hint,
+  style,
+}: {
+  icon?: IconName
+  title: string
+  hint?: string
+  style?: ViewStyle
+}) {
+  return (
+    <View style={[styles.empty, style]}>
+      <View style={styles.emptyIcon}>
+        <Feather name={icon} size={26} color={colors.accent} />
+      </View>
+      <Text style={styles.emptyTitle}>{title}</Text>
+      {hint ? <Text style={styles.emptyHint}>{hint}</Text> : null}
+    </View>
+  )
+}
+
+/** Shimmering skeleton block for loading states. */
+export function Skeleton({
+  width = '100%',
+  height = 16,
+  radius: rad = radius.sm,
+  style,
+}: {
+  width?: number | `${number}%`
+  height?: number
+  radius?: number
+  style?: ViewStyle
+}) {
+  const a = useRef(new Animated.Value(0)).current
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(a, { toValue: 1, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(a, { toValue: 0, duration: 800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ]),
+    )
+    loop.start()
+    return () => loop.stop()
+  }, [a])
+  return (
+    <Animated.View
+      style={[
+        { width, height, borderRadius: rad, backgroundColor: colors.bg3, opacity: a.interpolate({ inputRange: [0, 1], outputRange: [0.5, 1] }) },
+        style,
+      ]}
+    />
+  )
+}
+
+/** Card-shaped skeleton placeholder used in lists. */
+export function SkeletonCard() {
+  return (
+    <View style={[styles.card, { padding: space.xl, marginHorizontal: space.lg, marginTop: space.md, flexDirection: 'row', alignItems: 'center', gap: space.md }]}>
+      <Skeleton width={52} height={52} radius={radius.md} />
+      <View style={{ flex: 1, gap: 8 }}>
+        <Skeleton width={'70%'} height={14} />
+        <Skeleton width={'45%'} height={11} />
+      </View>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
-  glowWrap: {
-    borderRadius: 28,
-    shadowOpacity: 0.1,
-    shadowRadius: 26,
-    shadowOffset: { width: 0, height: 12 },
-    elevation: 5,
-  },
-  glass: {
-    borderRadius: 28,
-    overflow: 'hidden',
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.xxl,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.6)',
-    backgroundColor: 'rgba(255,255,255,0.9)',
+    borderColor: colors.border,
+    ...shadow.md,
   },
   btn: {
+    flexDirection: 'row',
+    gap: space.sm,
     paddingVertical: 15,
-    borderRadius: 20,
+    borderRadius: radius.lg,
     alignItems: 'center',
-    shadowOpacity: 0.22,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
+    justifyContent: 'center',
+    ...shadow.sm,
+    shadowOpacity: 0.18,
   },
-  btnText: { color: '#ffffff', fontWeight: '700', fontSize: 15, letterSpacing: 0.3 },
+  btnText: { color: '#ffffff', fontWeight: '700', fontSize: 15, letterSpacing: 0.2 },
+  softBtn: {
+    flexDirection: 'row',
+    gap: space.sm,
+    paddingVertical: 14,
+    borderRadius: radius.lg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    ...shadow.sm,
+  },
+  softBtnText: { fontWeight: '700', fontSize: 14.5, letterSpacing: 0.2 },
   pill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 8,
-    borderRadius: 999,
-    marginRight: 8,
+    borderRadius: radius.pill,
+    marginRight: space.sm,
   },
   chipRow: {
     flexDirection: 'row',
@@ -372,15 +546,38 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   chipIdle: {
-    backgroundColor: colors.surfaceMuted,
+    backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.glassBorder,
+    borderColor: colors.border,
   },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  sectionTitle: { ...type.h2, color: colors.text },
+  sectionAction: { color: colors.accent, fontWeight: '700', fontSize: 13 },
   barTrack: {
-    height: 9,
+    height: 8,
     backgroundColor: colors.bg3,
-    borderRadius: 999,
+    borderRadius: radius.pill,
     overflow: 'hidden',
     marginTop: 6,
   },
+  empty: {
+    alignItems: 'center',
+    paddingVertical: space.xxxl,
+    paddingHorizontal: space.xl,
+  },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.xl,
+    backgroundColor: colors.accentSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.lg,
+  },
+  emptyTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  emptyHint: { color: colors.muted, fontSize: 13, marginTop: 6, textAlign: 'center', lineHeight: 18 },
 })

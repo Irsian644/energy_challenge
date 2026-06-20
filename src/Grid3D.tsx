@@ -136,10 +136,10 @@ export default function Grid3D({
       gl={{ antialias: true }}
       style={{ flex: 1, backgroundColor: 'transparent' }}
     >
-      <ambientLight intensity={0.85} />
-      <pointLight position={[5, 5, 5]} intensity={45} color={0x0b8b82} />
-      <pointLight position={[-5, -3, 2]} intensity={38} color={0x9bb95f} />
-      <pointLight position={[0, 0, 0]} intensity={10} color={0x2fa89e} />
+      <ambientLight intensity={0.9} />
+      <pointLight position={[5, 5, 5]} intensity={45} color={0x0e8c7f} />
+      <pointLight position={[-5, -3, 2]} intensity={38} color={0x8fbf66} />
+      <pointLight position={[0, 0, 0]} intensity={10} color={0x1fa89b} />
       <Network nodes={nodes} />
     </Canvas>
   )
